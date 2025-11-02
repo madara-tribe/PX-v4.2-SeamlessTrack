@@ -22,7 +22,7 @@ class AngleForwarder(Node):
         # --- Parameters (updated defaults) ---
         self.declare_parameter("serial_port", "/dev/ttyACM0")
         self.declare_parameter("Xcenter_deg", 90)
-        self.declare_parameter("Ycenter_deg", 90)
+        self.declare_parameter("Ycenter_deg", 60)
         port = self.get_parameter("serial_port").get_parameter_value().string_value
         self.Xcenter_deg = float(self.get_parameter("Xcenter_deg").get_parameter_value().double_value)
         self.Ycenter_deg = float(self.get_parameter("Ycenter_deg").get_parameter_value().double_value)
