@@ -86,6 +86,8 @@ private:
   bool   enforce_bgr8_ = true;         // convert frames to CV_8UC3 for tracker
   ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
   bool preproc_enable_{false};
+  double target_x = -1;
+  double target_y = -1;
   // ===== Main pipeline (DETECT ↔ TRACK) =====
   void callbackInference();
   bool wait_for_ack_ms(int timeout_ms);
@@ -93,8 +95,9 @@ private:
   // ===== Utilities =====
   void publishState(float yaw_deg, float pitch_deg);
   void saveThirdsOverlayIfNeeded(const cv::Mat& frame,
-                                 const cv::Rect2d& roi_img, int frame_id,
-                                 double target_x, const std::string& name_prefix);
+                                 const cv::Rect2d& roi_img, 
+                                 int frame_id,
+                                 const std::string& name_prefix);
 };
 
 }  // namespace onnx_inference
