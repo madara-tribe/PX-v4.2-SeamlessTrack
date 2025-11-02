@@ -21,10 +21,11 @@ class AngleForwarder(Node):
 
         # --- Parameters (updated defaults) ---
         self.declare_parameter("serial_port", "/dev/ttyACM0")
-        self.declare_parameter("center_deg", 90)
-
+        self.declare_parameter("Xcenter_deg", 90)
+        self.declare_parameter("Ycenter_deg", 90)
         port = self.get_parameter("serial_port").get_parameter_value().string_value
-        self.center_deg = float(self.get_parameter("center_deg").get_parameter_value().double_value)
+        self.Xcenter_deg = float(self.get_parameter("Xcenter_deg").get_parameter_value().double_value)
+        self.Ycenter_deg = float(self.get_parameter("Ycenter_deg").get_parameter_value().double_value)
 
         self.board = telemetrix.Telemetrix(com_port=port)
         self.board.set_pin_mode_servo(SERVO_X_PIN, 100, 3000)
@@ -33,11 +34,11 @@ class AngleForwarder(Node):
         time.sleep(2.0)  # Arduino auto-reset
         # --- Serial open & center ---
         try:
-            self.board.servo_write(SERVO_X_PIN, int(self.center_deg))
-            self.board.servo_write(SERVO_Y_PIN, int(self.center_deg))
+            self.board.servo_write(SERVO_X_PIN, int(self.Xcenter_deg))
+            self.board.servo_write(SERVO_Y_PIN, int(self.Ycenter_deg))
         except (RuntimeError, OSError) as e:
             pass
-        self.get_logger().info(f'px3: opened serial {port}; centered to {self.center_deg:.1f}°')
+        self.get_logger().info(f'px3: opened serial {port}; Xcentered to {self.Xcenter_deg:.1f}°, Ycentered to {self.Ycenter_deg:.1f}°')
 
         # --- Publish px3_ready (latched) ---
         ready_qos = QoSProfile(

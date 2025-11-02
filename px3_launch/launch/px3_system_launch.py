@@ -22,7 +22,8 @@ def generate_launch_description():
     arg_save     = DeclareLaunchArgument("save_frames",     default_value="false")
     arg_hfov     = DeclareLaunchArgument("hfov",     default_value="70.4")
     arg_vfov     = DeclareLaunchArgument("vfov",     default_value="43.3")
-
+    arg_Xcenter_deg2   = DeclareLaunchArgument("Xcenter_deg2",         default_value="90.0",  description="X Servo center (deg) at px2")
+    arg_Ycenter_deg2   = DeclareLaunchArgument("Ycenter_deg2",         default_value="60.0",  description="Y Servo center (deg) at px2")
     # Tracker controls
     arg_bgr8     = DeclareLaunchArgument("enforce_bgr8",    default_value="true", description="force BGR8 to tracker")
     arg_thirds   = DeclareLaunchArgument("thirds_target_",       default_value="center", description="left|center|right|auto")
@@ -30,8 +31,8 @@ def generate_launch_description():
 
     # -------- px3 (serial) arguments --------
     arg_serial   = DeclareLaunchArgument("serial_port",     default_value="/dev/ttyACM0")
-    arg_center_deg   = DeclareLaunchArgument("center_deg",         default_value="90.0",  description="Servo center (deg).")
-
+    arg_Xcenter_deg   = DeclareLaunchArgument("Xcenter_deg",         default_value="90.0",  description="X Servo center (deg) at px3")
+    arg_Ycenter_deg   = DeclareLaunchArgument("Ycenter_deg",         default_value="60.0",  description="Y Servo center (deg) at px3")
     # -------- px3 node: opens serial, writes 90°, publishes px3_ready (latched) --------
     px3_node = Node(
         package=LaunchConfiguration("px3_pkg"),
@@ -41,7 +42,8 @@ def generate_launch_description():
         emulate_tty=True,
         parameters=[{
             "serial_port":     LaunchConfiguration("serial_port"),
-            "center_deg":               ParameterValue(LaunchConfiguration("center_deg"), value_type=float),
+            "Xcenter_deg":      ParameterValue(LaunchConfiguration("Xcenter_deg"), value_type=float),
+            "Ycenter_deg":      ParameterValue(LaunchConfiguration("Ycenter_deg"), value_type=float),
         }]
     )
 
@@ -63,6 +65,8 @@ def generate_launch_description():
                 "preprocess_enable": ParameterValue(LaunchConfiguration("preprocess_enable"), value_type=bool),
                 "hfov": ParameterValue(LaunchConfiguration("hfov"), value_type=float),
                 "vfov": ParameterValue(LaunchConfiguration("vfov"), value_type=float),
+                "Xcenter_deg2": ParameterValue(LaunchConfiguration("Xcenter_deg2"), value_type=float),
+                "Ycenter_deg2": ParameterValue(LaunchConfiguration("Ycenter_deg2"), value_type=float),
             }]
         )]
     )
@@ -74,10 +78,10 @@ def generate_launch_description():
         
         # px2 args
         arg_camera, arg_lost, arg_save, arg_bgr8, arg_thirds, arg_prepro_use,
-        arg_hfov, arg_vfov,
+        arg_hfov, arg_vfov, arg_Xcenter_deg2, arg_Ycenter_deg2,
 
         # px3 args
-        arg_serial, arg_center_deg,
+        arg_serial, arg_Xcenter_deg, arg_Ycenter_deg,
        
         # nodes
         px3_node, px2_node
