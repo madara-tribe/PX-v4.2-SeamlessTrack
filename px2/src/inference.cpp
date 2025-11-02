@@ -99,16 +99,18 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
 }
 
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
-                                                                  const cv::Rect2d& roi_img,
-                                                                  int frame_id,
-                                                                  double target_x,
-                                                                  const std::string& name_prefix)
+                                                  const cv::Rect2d& roi_img,
+                                                  int frame_id,
+                                                  const std::string& name_prefix)
 {
   if (!this->save_frames_) return;
   cv::Mat vis = frame.clone();
-  // draw thirds grid + target marker
-  drawThirdsOverlay(vis, /*grid*/ {0,255,255}, /*mark*/ {0,0,255},
-                    static_cast<int>(std::lround(target_x)), IMG_HEIGHT/2);
+  //   X: (target_x, H/2), color red
+  //   Y: (W/2, target_y), color magenta
+  drawThirdsOverlayXY(vis,
+                      (target_x >= 0 ? static_cast<int>(std::lround(target_x)) : -1),
+                      (target_y >= 0 ? static_cast<int>(std::lround(target_y)) : -1),
+                      /*grid*/ {0,255,255}, /*x_color*/ {0,0,255}, /*y_color*/ {255,0,255});
   cv::rectangle(vis, roi_img, {0,255,0}, 2);
   const std::string out = this->pkg_path + "data/" + name_prefix
                         + std::to_string(frame_id) + ".png";
@@ -168,17 +170,18 @@ void OnnxInferenceNode::callbackInference()
         std::max(1, std::abs(picked->y2 - picked->y1))
       );
       if (box.area() <= 1.f) { ++frame_id; continue; }
-      
+      /*
       // x angle
       const double cx = box.x + 0.5 * box.width;
-      double target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
+      target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
       const double e_px = target_x - cx;
       const double yaw_deg = pixelDxToYawDeg(e_px, (double)IMG_WIDTH, hfov_deg);
       double X_servo = 90.0 + yaw_deg;
       servo_x_deg_ = std::clamp(X_servo, 0.0, 180.0);
+      */
       // y angle
       const double cy = box.y + 0.5 * box.height;
-      double target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy);
+      target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy);
       const double e_py = target_y - cy;
       const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
       double Y_servo = 90.0 + pitch_deg;
@@ -188,8 +191,7 @@ void OnnxInferenceNode::callbackInference()
       //"[thirds] W=%d | bbox_cx=%.1f -> target_x=%.1f | e_px=%.1f | yaw=%.2f° | servo=%.2f°",
       //W, cx, target_x, e_px, yaw_deg, servo_deg_);
       publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
-      saveThirdsOverlayIfNeeded(frame, box, frame_id, target_x, "Xdetect_thirds_"); 
-      saveThirdsOverlayIfNeeded(frame, box, frame_id, target_y, "Ydetect_thirds_"); 
+      saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_"); 
 
     } else {
       const auto& all = g_sorter.all_tracks(); // contains predicted boxes (KF.predict() already ran in update)
@@ -206,25 +208,25 @@ void OnnxInferenceNode::callbackInference()
       if (best && best->time_since_update <= AGE_GATE) {
         cv::Rect2d pred_box = best->box;
         if (pred_box.area() > 1.0) {
+          /*
           // X
           const double cx = pred_box.x + 0.5 * pred_box.width;
-          double target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
+          target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
           const double e_px = target_x - cx;
           const double yaw_deg = pixelDxToYawDeg(e_px, (double)IMG_WIDTH, hfov_deg);
           double X_servo = 90.0 + yaw_deg;
           servo_x_deg_ = std::clamp(X_servo, 0.0, 180.0);
-
+          */
           // Y
           const double cy = pred_box.y + 0.5 * pred_box.height;
-          double target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy);
+          target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy);
           const double e_py = target_y - cy;
           const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
           double Y_servo = 90.0 + pitch_deg;
           servo_y_deg_ = std::clamp(Y_servo, 0.0, 180.0);
 
           publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
-          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, target_x, "Xdetect_thirds_"); 
-          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, target_y, "Ydetect_thirds_"); 
+          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, "pred_thirds_"); 
         }
       }
     }

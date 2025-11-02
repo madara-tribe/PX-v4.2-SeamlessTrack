@@ -51,3 +51,20 @@ static inline void drawThirdsOverlay(cv::Mat& img,
     cv::drawMarker(img, {target_x, mark_y}, mark_color, cv::MARKER_CROSS, 24, 2, cv::LINE_AA);
   }
 }
+
+
+static inline void drawThirdsOverlayXY(cv::Mat& img,
+                                        int target_x /* -1 to skip */,
+                                        int target_y /* -1 to skip */,
+                                        const cv::Scalar& grid_color = {0,255,255},
+                                        const cv::Scalar& x_color   = {0,0,255},
+                                        const cv::Scalar& y_color   = {255,0,255}) {
+   const int w = img.cols, h = img.rows;
+   const int x1 = w/3, x2 = (2*w)/3, y1 = h/3, y2 = (2*h)/3;
+   cv::line(img, {x1,0}, {x1,h}, grid_color, 1, cv::LINE_AA);
+   cv::line(img, {x2,0}, {x2,h}, grid_color, 1, cv::LINE_AA);
+   cv::line(img, {0,y1}, {w,y1}, grid_color, 1, cv::LINE_AA);
+   cv::line(img, {0,y2}, {w,y2}, grid_color, 1, cv::LINE_AA);
+   if (target_x >= 0) cv::drawMarker(img, {target_x, h/2}, x_color, cv::MARKER_CROSS, 24, 2, cv::LINE_AA);
+   if (target_y >= 0) cv::drawMarker(img, {w/2,    target_y}, y_color, cv::MARKER_CROSS, 24, 2, cv::LINE_AA);
+}
