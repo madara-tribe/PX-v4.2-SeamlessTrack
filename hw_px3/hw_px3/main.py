@@ -12,8 +12,9 @@ from rclpy.executors import MultiThreadedExecutor
 from std_msgs.msg import Bool
 from telemetrix import telemetrix
 
-SERVO_PIN = 9
-ARK_TIME = 0.05
+SERVO_X_PIN = 9
+SERVO_Y_PIN = 10
+ARK_TIME = 0.1
 class AngleForwarder(Node):
     def __init__(self):
         super().__init__("px3")
@@ -26,11 +27,14 @@ class AngleForwarder(Node):
         self.center_deg = float(self.get_parameter("center_deg").get_parameter_value().double_value)
 
         self.board = telemetrix.Telemetrix(com_port=port)
-        self.board.set_pin_mode_servo(SERVO_PIN, 100, 3000)
+        self.board.set_pin_mode_servo(SERVO_X_PIN, 100, 3000)
+        self.board.set_pin_mode_servo(SERVO_Y_PIN, 100, 3000)
+
         time.sleep(2.0)  # Arduino auto-reset
         # --- Serial open & center ---
         try:
-            self.board.servo_write(SERVO_PIN, int(self.center_deg))
+            self.board.servo_write(SERVO_X_PIN, int(self.center_deg))
+            self.board.servo_write(SERVO_Y_PIN, int(self.center_deg))
         except (RuntimeError, OSError) as e:
             pass
         self.get_logger().info(f'px3: opened serial {port}; centered to {self.center_deg:.1f}°')
@@ -53,13 +57,14 @@ class AngleForwarder(Node):
         self.subscription = self.create_subscription(AbsResult, "inference", self._on_angle, 10)
    
     def _on_angle(self, msg: AbsResult):
-        try:
-            #self.board.servo_write(SERVO_PIN, (180 - int(msg.x_angle)))
-            self.board.servo_write(SERVO_PIN, int(msg.x_angle))
-        finally:
-            time.sleep(ARK_TIME)
-            # immediate ACK (or add a short sleep if you prefer to wait for motion)
-            self.ack_pub.publish(Bool(data=True))
+        #self.board.servo_write(SERVO_PIN, (180 - int(msg.x_angle)))
+        if msg.x_angle:
+            self.board.servo_write(SERVO_X_PIN, int(msg.x_angle))
+        if msg.y_angle:
+            self.board.servo_write(SERVO_Y_PIN, int(msg.y_angle))
+        time.sleep(ARK_TIME)
+        # immediate ACK (or add a short sleep if you prefer to wait for motion)
+        self.ack_pub.publish(Bool(data=True))
 
     def destroy_node(self):
         try:
