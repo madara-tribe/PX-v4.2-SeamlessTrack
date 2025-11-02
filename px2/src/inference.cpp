@@ -25,6 +25,8 @@ OnnxInferenceNode::OnnxInferenceNode()
   this->declare_parameter<bool>("preprocess_enable", true);
   this->declare_parameter<double>("hfov", 70.4);
   this->declare_parameter<double>("vfov", 43.3);
+  this->declare_parameter<double>("Xcenter_deg2", 90.0);
+  this->declare_parameter<double>("Ycenter_deg2", 60.0);
 
   device_path       = this->get_parameter("device_path").as_string();
   lost_max_frames_  = this->get_parameter("lost_max_frames").as_int();
@@ -34,7 +36,9 @@ OnnxInferenceNode::OnnxInferenceNode()
   preproc_enable_ = this->get_parameter("preprocess_enable").as_bool();  
   hfov_deg = this->get_parameter("hfov").as_double();  
   vfov_deg = this->get_parameter("vfov").as_double();  
-
+  Xcenter_deg = this->get_parameter("Xcenter_deg2").as_double();  
+  Ycenter_deg = this->get_parameter("Ycenter_deg2").as_double();  
+  
   // ----- Publisher for servo setpoints -----
   rclcpp::QoS qos(10);
   qos.reliable().durability_volatile(); // stream; don"t latch servo commands
@@ -176,7 +180,7 @@ void OnnxInferenceNode::callbackInference()
       target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
       const double e_px = target_x - cx;
       const double yaw_deg = pixelDxToYawDeg(e_px, (double)IMG_WIDTH, hfov_deg);
-      double X_servo = 90.0 + yaw_deg;
+      double X_servo = Xcenter_deg + yaw_deg;
       servo_x_deg_ = std::clamp(X_servo, 0.0, 180.0);
       */
       // y angle
@@ -184,7 +188,7 @@ void OnnxInferenceNode::callbackInference()
       target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy);
       const double e_py = target_y - cy;
       const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
-      double Y_servo = 90.0 + pitch_deg;
+      double Y_servo = Ycenter_deg + pitch_deg;
       servo_y_deg_ = std::clamp(Y_servo, 0.0, 180.0);
 
       //RCLCPP_INFO(this->get_logger(),
@@ -214,7 +218,7 @@ void OnnxInferenceNode::callbackInference()
           target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
           const double e_px = target_x - cx;
           const double yaw_deg = pixelDxToYawDeg(e_px, (double)IMG_WIDTH, hfov_deg);
-          double X_servo = 90.0 + yaw_deg;
+          double X_servo = Xcenter_deg + yaw_deg;
           servo_x_deg_ = std::clamp(X_servo, 0.0, 180.0);
           */
           // Y
@@ -222,7 +226,7 @@ void OnnxInferenceNode::callbackInference()
           target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy);
           const double e_py = target_y - cy;
           const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
-          double Y_servo = 90.0 + pitch_deg;
+          double Y_servo = Ycenter_deg + pitch_deg;
           servo_y_deg_ = std::clamp(Y_servo, 0.0, 180.0);
 
           publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
@@ -239,7 +243,7 @@ void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
   custom_msgs::msg::AbsResult m;
   m.x_angle = yaw_deg;
   m.y_angle = pitch_deg;
-  RCLCPP_INFO(this->get_logger(), "Publishing servo setpoint: %.2f° , %.2f°", m.x_angle, m.y_angle);
+  RCLCPP_INFO(this->get_logger(), "Publishing servo x: %.2f° ,y: %.2f°", m.x_angle, m.y_angle);
   pub_abs_->publish(m);
         
   if (!wait_for_ack_ms(ARK_TIME)) {   // tune timeout

@@ -79,6 +79,8 @@ private:
   double  servo_y_deg_ = 90; 
   double hfov_deg = 70.4;
   double vfov_deg = 43.3;
+  double Xcenter_deg = 90.0;
+  double Ycenter_deg = 60.0;
 
   // ===== Tracking / control params =====
   int    lost_max_frames_ = 15;
