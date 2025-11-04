@@ -134,7 +134,7 @@ void OnnxInferenceNode::callbackInference()
   while (rclcpp::ok() && cap_.read(frame)) {
     if (frame.empty()) continue;
     const cv::Size imsz = frame.size();
-    
+    //cv::cvtColor(frame, frame, cv::COLOR_BGR2RGB);
     //if (enforce_bgr8_){
     //  cv::Mat frame = to_bgr8(frame, enforce_bgr8_);}
     //cv::Mat frame_ = frame;
@@ -190,16 +190,10 @@ void OnnxInferenceNode::callbackInference()
       const double e_py = target_y - cy;
       const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
       double Y_servo = Ycenter_deg + pitch_deg;
-      servo_y_deg_ = std::clamp(Y_servo, 30.0, 80.0);
-
-      RCLCPP_INFO(this->get_logger(),
-      "box.x=%.1f | box.y=%.1f -> box.h_y=%.1f | box.w=%.1f | target_y=%.1f° | cy=%.1f° | HEIGHT=%d",
-      box.x, box.y, box.height, box.width, target_y, cy, IMG_HEIGHT);
-      RCLCPP_INFO(this->get_logger(),
-      "e_py=%.1f | vfov_deg=%.1f | pitch_deg=%.1f | Ycenter_deg=%.1f | Y_servo=%.2f° | servo_y_deg_=%.2f°",
-      e_py, vfov_deg, pitch_deg, Ycenter_deg, Y_servo, servo_y_deg_);
+      servo_y_deg_ = std::clamp(Y_servo, 0.0, 180.0);
+      
       publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
-      saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_"); 
+      saveThirdsOverlayIfNeeded(frame, box, frame_id, "dd_thirds_"); 
 
     } else {
       const auto& all = g_sorter.all_tracks(); // contains predicted boxes (KF.predict() already ran in update)
@@ -227,20 +221,14 @@ void OnnxInferenceNode::callbackInference()
           */
           // Y
           const double cy = pred_box.y + 0.5 * pred_box.height;
-          target_y = IMG_HEIGHT * 0.5;
+          target_y =  IMG_HEIGHT * 0.5;
           const double e_py = target_y - cy;
           const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
           double Y_servo = Ycenter_deg + pitch_deg;
-          servo_y_deg_ = std::clamp(Y_servo, 30.0, 80.0);
-
-          RCLCPP_INFO(this->get_logger(),
-          "box.x=%.1f | box.y=%.1f -> box.h_y=%.1f | box.w=%.1f | target_y=%.1f° | cy=%.1f° | HEIGHT=%d",
-          pred_box.x, pred_box.y, pred_box.height, pred_box.width, target_y, cy, IMG_HEIGHT);
-          RCLCPP_INFO(this->get_logger(),
-          "e_py=%.1f | vfov_deg=%.1f | pitch_deg=%.1f | Ycenter_deg=%.1f | Y_servo=%.2f° | servo_y_deg_=%.2f°",
-          e_py, vfov_deg, pitch_deg, Ycenter_deg, Y_servo, servo_y_deg_);
+          servo_y_deg_ = std::clamp(Y_servo, 0.0, 180.0);
+          
           publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
-          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, "pred_thirds_"); 
+          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, "dp_thirds_"); 
         }
       }
     }

@@ -35,7 +35,7 @@ class AngleForwarder(Node):
         # --- Serial open & center ---
         try:
             self.board.servo_write(SERVO_X_PIN, int(self.Xcenter_deg))
-            self.board.servo_write(SERVO_Y_PIN, int(self.Ycenter_deg))
+            self.board.servo_write(SERVO_Y_PIN, int(180-self.Ycenter_deg))
         except (RuntimeError, OSError) as e:
             pass
         self.get_logger().info(f'px3: opened serial {port}; Xcentered to {self.Xcenter_deg:.1f}°, Ycentered to {self.Ycenter_deg:.1f}°')
@@ -62,7 +62,7 @@ class AngleForwarder(Node):
         if msg.x_angle:
             self.board.servo_write(SERVO_X_PIN, int(msg.x_angle))
         if msg.y_angle:
-            self.board.servo_write(SERVO_Y_PIN, int(msg.y_angle))
+            self.board.servo_write(SERVO_Y_PIN, int(180-msg.y_angle))
         time.sleep(ARK_TIME)
         # immediate ACK (or add a short sleep if you prefer to wait for motion)
         self.ack_pub.publish(Bool(data=True))

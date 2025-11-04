@@ -42,7 +42,7 @@ static inline double pixelDxToYawDeg(double dx_px, double image_width_px, double
 static inline double pixelDyToPitchDeg(double dy_px, double image_height_px, double vfov_deg)
 {
     // Note: image Y usually grows downward; negate if "up" should be +pitch.
-    return -pixelErrorToAngleDeg(dy_px, image_height_px, vfov_deg);
+    return pixelErrorToAngleDeg(dy_px, image_height_px, vfov_deg);
 }
 
 
