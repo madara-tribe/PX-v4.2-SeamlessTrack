@@ -61,6 +61,7 @@ class AngleForwarder(Node):
         #self.board.servo_write(SERVO_PIN, (180 - int(msg.x_angle)))
         if msg.x_angle:
             self.board.servo_write(SERVO_X_PIN, int(msg.x_angle))
+        time.sleep(ARK_TIME)
         if msg.y_angle:
             self.board.servo_write(SERVO_Y_PIN, int(180-msg.y_angle))
         time.sleep(ARK_TIME)
