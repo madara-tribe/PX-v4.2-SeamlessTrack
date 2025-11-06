@@ -14,7 +14,6 @@ from telemetrix import telemetrix
 
 SERVO_X_PIN = 9
 SERVO_Y_PIN = 10
-ARK_TIME = 0.1
 class AngleForwarder(Node):
     def __init__(self):
         super().__init__("px3")
@@ -59,12 +58,12 @@ class AngleForwarder(Node):
    
     def _on_angle(self, msg: AbsResult):
         #self.board.servo_write(SERVO_PIN, (180 - int(msg.x_angle)))
-        if msg.x_angle:
+        if msg.x_angle !=0:
             self.board.servo_write(SERVO_X_PIN, int(msg.x_angle))
-        time.sleep(ARK_TIME)
-        if msg.y_angle:
+            time.sleep(0.05)
+        if msg.y_angle !=0:
             self.board.servo_write(SERVO_Y_PIN, int(180-msg.y_angle))
-        time.sleep(ARK_TIME)
+            time.sleep(0.2)
         # immediate ACK (or add a short sleep if you prefer to wait for motion)
         self.ack_pub.publish(Bool(data=True))
 
