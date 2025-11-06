@@ -90,12 +90,14 @@ private:
   bool preproc_enable_{false};
   double target_x = -1;
   double target_y = -1;
+  int detected_count = 0;
   // ===== Main pipeline (DETECT ↔ TRACK) =====
   void callbackInference();
   bool wait_for_ack_ms(int timeout_ms);
   
   // ===== Utilities =====
-  void publishState(float yaw_deg, float pitch_deg);
+  void Yaw_publishState(float yaw_deg);
+  void Picth_publishState(float pitch_deg);
   void saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                  const cv::Rect2d& roi_img, 
                                  int frame_id,
