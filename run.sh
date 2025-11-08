@@ -10,6 +10,7 @@ ros2 launch px3_launch px3_system_launch.py \
   Ycenter_deg2:=70 \
   save_frames:=true \
   thirds_target_:=auto \
-  preprocess_enable:=false
+  preprocess_enable:=false \
+  ymax:=100 ymin:=40
 
 
