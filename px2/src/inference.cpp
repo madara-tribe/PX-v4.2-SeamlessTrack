@@ -21,22 +21,24 @@ OnnxInferenceNode::OnnxInferenceNode()
   this->declare_parameter<std::string>("device_path", "/dev/video2");
   this->declare_parameter<int>("lost_max_frames", 15);
   this->declare_parameter<bool>("save_frames", false);
-  this->declare_parameter<bool>("enforce_bgr8", true);
   this->declare_parameter<std::string>("thirds_target_", "center");
   this->declare_parameter<bool>("preprocess_enable", true);
   this->declare_parameter<double>("hfov", 70.4);
   this->declare_parameter<double>("vfov", 43.3);
+  this->declare_parameter<double>("ymax", 90.0);
+  this->declare_parameter<double>("ymin", 20.0);
   this->declare_parameter<double>("Xcenter_deg2", 90.0);
   this->declare_parameter<double>("Ycenter_deg2", 60.0);
 
   device_path       = this->get_parameter("device_path").as_string();
   lost_max_frames_  = this->get_parameter("lost_max_frames").as_int();
   save_frames_      = this->get_parameter("save_frames").as_bool();
-  enforce_bgr8_     = this->get_parameter("enforce_bgr8").as_bool();
   thirds_target_     = parseThirdsTarget(this->get_parameter("thirds_target_").as_string());
   preproc_enable_ = this->get_parameter("preprocess_enable").as_bool();  
   hfov_deg = this->get_parameter("hfov").as_double();  
   vfov_deg = this->get_parameter("vfov").as_double();  
+  y_max_ = this->get_parameter("ymax").as_double();  
+  y_min_ = this->get_parameter("ymin").as_double();  
   Xcenter_deg = this->get_parameter("Xcenter_deg2").as_double();  
   Ycenter_deg = this->get_parameter("Ycenter_deg2").as_double();  
   
@@ -123,6 +125,30 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
   cv::imwrite(out, vis);
 }
 
+void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
+  const double cx = box.x + 0.5 * box.width;
+  target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
+  const double e_px = target_x - cx;
+  const double yaw_deg = pixelDxToYawDeg(e_px, (double)IMG_WIDTH, hfov_deg);
+  double X_servo = Xcenter_deg + yaw_deg;
+  servo_x_deg_ = std::clamp(X_servo, 0.0, 180.0);
+  //RCLCPP_INFO(this->get_logger(),
+  //"x is [thirds] W=%d | bbox_cx=%.1f -> target_x=%.1f | e_px=%.1f | yaw=%.2f° | servo_x_deg_=%.2f°, Xcenter_deg|=%.2f°",
+  //IMG_WIDTH, cx, target_x, e_px, yaw_deg, servo_x_deg_, Xcenter_deg);
+}
+
+void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box){
+  const double cy = box.y + 0.5 * box.height;
+  target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy); //IMG_HEIGHT * 0.5;
+  const double e_py = target_y - cy;
+  const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
+  double Y_servo = Ycenter_deg + pitch_deg;
+  servo_y_deg_ = std::clamp(Y_servo, y_min_, y_max_);
+  //RCLCPP_INFO(this->get_logger(),
+  //"y is [thirds] H=%d | bbox_cy=%.1f -> target_y=%.1f | e_py=%.1f | pitch=%.2f° | servo_y_deg_=%.2f°, Ycenter_deg|=%.2f°",
+  //IMG_HEIGHT, cy, target_y, e_py, pitch_deg, servo_y_deg_, Ycenter_deg);
+}
+
 void OnnxInferenceNode::callbackInference()
 {
   if (started_ || !px3_ready_) return;
@@ -175,29 +201,13 @@ void OnnxInferenceNode::callbackInference()
       if (box.area() <= 1.f) { ++frame_id; continue; }
       
       // x angle
-      const double cx = box.x + 0.5 * box.width;
-      target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
-      const double e_px = target_x - cx;
-      const double yaw_deg = pixelDxToYawDeg(e_px, (double)IMG_WIDTH, hfov_deg);
-      double X_servo = Xcenter_deg + yaw_deg;
-      servo_x_deg_ = std::clamp(X_servo, 0.0, 180.0);
+      ComputeYawDeg(box);
       Yaw_publishState(static_cast<float>(servo_x_deg_));
-      //RCLCPP_INFO(this->get_logger(),
-      //"x is [thirds] W=%d | bbox_cx=%.1f -> target_x=%.1f | e_px=%.1f | yaw=%.2f° | servo_x_deg_=%.2f°, Xcenter_deg|=%.2f°",
-      //IMG_WIDTH, cx, target_x, e_px, yaw_deg, servo_x_deg_, Xcenter_deg);
       
       // y angle
       if (detected_count % Y_INTERVAL ==0){
-        const double cy = box.y + 0.5 * box.height;
-        target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy); //IMG_HEIGHT * 0.5;
-        const double e_py = target_y - cy;
-        const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
-        double Y_servo = Ycenter_deg + pitch_deg;
-        servo_y_deg_ = std::clamp(Y_servo, 0.0, 180.0);
+        ComputePicthDeg(box);
         Picth_publishState(static_cast<float>(servo_y_deg_));
-        //RCLCPP_INFO(this->get_logger(),
-        //"y is [thirds] H=%d | bbox_cy=%.1f -> target_y=%.1f | e_py=%.1f | pitch=%.2f° | servo_y_deg_=%.2f°, Ycenter_deg|=%.2f°",
-        //IMG_HEIGHT, cy, target_y, e_py, pitch_deg, servo_y_deg_, Ycenter_deg);
       }
       ++detected_count;
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "dd_thirds_"); 
@@ -216,37 +226,18 @@ void OnnxInferenceNode::callbackInference()
 
       if (best && best->time_since_update <= AGE_GATE) {
         cv::Rect2d pred_box = best->box;
-        if (pred_box.area() > 1.0) {
-          
-          // X
-          const double cx = pred_box.x + 0.5 * pred_box.width;
-          target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
-          const double e_px = target_x - cx;
-          const double yaw_deg = pixelDxToYawDeg(e_px, (double)IMG_WIDTH, hfov_deg);
-          double X_servo = Xcenter_deg + yaw_deg;
-          servo_x_deg_ =  std::clamp(X_servo, 0.0, 180.0);
-          Yaw_publishState(static_cast<float>(servo_x_deg_));
-
-          //RCLCPP_INFO(this->get_logger(),
-          //"x is [thirds] W=%d | bbox_cx=%.1f -> target_x=%.1f | e_px=%.1f | yaw=%.2f° | servo_x_deg_=%.2f°, Xcenter_deg|=%.2f°",
-          //IMG_WIDTH, cx, target_x, e_px, yaw_deg, servo_x_deg_, Xcenter_deg);
-        
-          // Y
-          if (detected_count % Y_INTERVAL ==0){
-            const double cy = pred_box.y + 0.5 * pred_box.height;
-            target_y = thirdsX(IMG_HEIGHT, thirds_target_, cy); 
-            const double e_py = target_y - cy;
-            const double pitch_deg = pixelDyToPitchDeg(e_py, (double)IMG_HEIGHT, vfov_deg);
-            double Y_servo = Ycenter_deg + pitch_deg;
-            servo_y_deg_ = std::clamp(Y_servo, 0.0, 180.0);
-            Picth_publishState(static_cast<float>(servo_y_deg_));
-            //RCLCPP_INFO(this->get_logger(),
-            //"y is [thirds] H=%d | bbox_cy=%.1f -> target_y=%.1f | e_py=%.1f | pitch=%.2f° | servo_y_deg_=%.2f°, Ycenter_deg|=%.2f°",
-            //IMG_HEIGHT, cy, target_y, e_py, pitch_deg, servo_y_deg_, Ycenter_deg);
-          }
-          ++detected_count;
-          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, "dp_thirds_"); 
+        if (pred_box.area() <= 1.f) { ++frame_id; continue; }          
+        // X
+        ComputeYawDeg(pred_box);
+        Yaw_publishState(static_cast<float>(servo_x_deg_));
+      
+        // Y
+        if (detected_count % Y_INTERVAL ==0){
+          ComputePicthDeg(pred_box);
+          Picth_publishState(static_cast<float>(servo_y_deg_));
         }
+        ++detected_count;
+        saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, "dp_thirds_"); 
       }
     }
     ++frame_id; 

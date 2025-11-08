@@ -81,11 +81,11 @@ private:
   double vfov_deg = 43.3;
   double Xcenter_deg = 90.0;
   double Ycenter_deg = 60.0;
-
+  double y_max_ = 90.0;
+  double y_min_ = 20.0;
   // ===== Tracking / control params =====
   int    lost_max_frames_ = 15;
   bool   save_frames_ = false;
-  bool   enforce_bgr8_ = true;         // convert frames to CV_8UC3 for tracker
   ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
   bool preproc_enable_{false};
   double target_x = -1;
@@ -96,6 +96,8 @@ private:
   bool wait_for_ack_ms(int timeout_ms);
   
   // ===== Utilities =====
+  void ComputeYawDeg(const cv::Rect2d& box);
+  void ComputePicthDeg(const cv::Rect2d& box);
   void Yaw_publishState(float yaw_deg);
   void Picth_publishState(float pitch_deg);
   void saveThirdsOverlayIfNeeded(const cv::Mat& frame,

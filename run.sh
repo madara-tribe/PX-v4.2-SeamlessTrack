@@ -8,9 +8,7 @@ ros2 launch px3_launch px3_system_launch.py \
   Ycenter_deg:=70 \
   Xcenter_deg2:=90 \
   Ycenter_deg2:=70 \
-  lost_max_frames:=5 \
   save_frames:=true \
-  enforce_bgr8:=false \
   thirds_target_:=auto \
   preprocess_enable:=false
 
