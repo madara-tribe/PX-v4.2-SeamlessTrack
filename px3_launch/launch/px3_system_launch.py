@@ -22,10 +22,12 @@ def generate_launch_description():
     arg_save     = DeclareLaunchArgument("save_frames",     default_value="false")
     arg_hfov     = DeclareLaunchArgument("hfov",     default_value="70.4")
     arg_vfov     = DeclareLaunchArgument("vfov",     default_value="43.3")
+    arg_ymax     = DeclareLaunchArgument("ymax",     default_value="90.0")
+    arg_ymin     = DeclareLaunchArgument("ymin",     default_value="20.0")
+
     arg_Xcenter_deg2   = DeclareLaunchArgument("Xcenter_deg2",         default_value="90.0",  description="X Servo center (deg) at px2")
     arg_Ycenter_deg2   = DeclareLaunchArgument("Ycenter_deg2",         default_value="60.0",  description="Y Servo center (deg) at px2")
     # Tracker controls
-    arg_bgr8     = DeclareLaunchArgument("enforce_bgr8",    default_value="true", description="force BGR8 to tracker")
     arg_thirds   = DeclareLaunchArgument("thirds_target_",       default_value="center", description="left|center|right|auto")
     arg_prepro_use  = DeclareLaunchArgument("preprocess_enable", default_value="true",   description="use preproccess")
 
@@ -60,11 +62,12 @@ def generate_launch_description():
                 "device_path":     LaunchConfiguration("camera_path"),
                 "lost_max_frames": ParameterValue(LaunchConfiguration("lost_max_frames"), value_type=int),
                 "save_frames":     ParameterValue(LaunchConfiguration("save_frames"),     value_type=bool),
-                "enforce_bgr8":    ParameterValue(LaunchConfiguration("enforce_bgr8"),    value_type=bool),
                 "thirds_target_":       LaunchConfiguration("thirds_target_"),
                 "preprocess_enable": ParameterValue(LaunchConfiguration("preprocess_enable"), value_type=bool),
                 "hfov": ParameterValue(LaunchConfiguration("hfov"), value_type=float),
                 "vfov": ParameterValue(LaunchConfiguration("vfov"), value_type=float),
+                "ymax": ParameterValue(LaunchConfiguration("ymax"), value_type=float),
+                "ymin": ParameterValue(LaunchConfiguration("ymin"), value_type=float),
                 "Xcenter_deg2": ParameterValue(LaunchConfiguration("Xcenter_deg2"), value_type=float),
                 "Ycenter_deg2": ParameterValue(LaunchConfiguration("Ycenter_deg2"), value_type=float),
             }]
@@ -77,8 +80,9 @@ def generate_launch_description():
         arg_px2_pkg, arg_px2_exec, arg_px3_pkg, arg_px3_exec,
         
         # px2 args
-        arg_camera, arg_lost, arg_save, arg_bgr8, arg_thirds, arg_prepro_use,
+        arg_camera, arg_lost, arg_save, arg_thirds, arg_prepro_use,
         arg_hfov, arg_vfov, arg_Xcenter_deg2, arg_Ycenter_deg2,
+        arg_ymax, arg_ymin,
 
         # px3 args
         arg_serial, arg_Xcenter_deg, arg_Ycenter_deg,
