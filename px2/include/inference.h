@@ -23,27 +23,19 @@
 #include "composition_tool.h"
 #include "utils.h"
 
-// Exact pixel->yaw mapping: theta = atan( 2*tan(HFOV/2) * (dx/W) )
-static inline double pixelErrorToAngleDeg(double dx_px, double WH_px, double fov_deg)
+// Compute yaw error [rad] from two image points using calibration
+static inline double yawErrFromPixels(const cv::Point2f& pt_meas,
+                                      const cv::Point2f& pt_tgt,
+                                      const cv::Mat& K, const cv::Mat& D)
 {
-    const double PI   = 3.14159265358979323846;
-    const double fov = fov_deg * PI / 180.0;
-    const double yaw_rad = std::atan( (2.0 * std::tan(0.5 * fov)) * (dx_px / WH_px) );
-    return yaw_rad * 180.0 / PI;
+  std::vector<cv::Point2f> src{pt_meas, pt_tgt}, und;
+  cv::undistortPoints(src, und, K, D, cv::noArray(), cv::noArray()); // -> normalized coords
+  // Delta on normalized plane (z=1). X diff maps to yaw for small angles.
+  const float dx = und[1].x - und[0].x; // target - meas (positive = need to yaw +)
+  return std::atan2(dx, 1.0);           // yaw error (rad)
 }
 
 
-// Convenience wrappers (use these to avoid mixing width/height by mistake)
-static inline double pixelDxToYawDeg(double dx_px, double image_width_px, double hfov_deg)
-{
-    return pixelErrorToAngleDeg(dx_px, image_width_px, hfov_deg);
-}
-
-static inline double pixelDyToPitchDeg(double dy_px, double image_height_px, double vfov_deg)
-{
-    // Note: image Y usually grows downward; negate if "up" should be +pitch.
-    return pixelErrorToAngleDeg(dy_px, image_height_px, vfov_deg);
-}
 
 
 namespace onnx_inference
@@ -76,30 +68,22 @@ private:
   std::atomic<bool> px3_ready_{false};
   bool started_ = false;               // ensure the long loop runs once
   double  servo_x_deg_ = 90;                // last commanded servo angle
-  double  servo_y_deg_ = 90; 
-  double hfov_deg = 70.4;
-  double vfov_deg = 43.3;
   double Xcenter_deg = 90.0;
-  double Ycenter_deg = 60.0;
-  double y_max_ = 90.0;
-  double y_min_ = 20.0;
+  double x_max_ = 90.0;
+  double x_min_ = 20.0;
   // ===== Tracking / control params =====
   int    lost_max_frames_ = 15;
   bool   save_frames_ = false;
   ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
   bool preproc_enable_{false};
   double target_x = -1;
-  double target_y = -1;
-  int detected_count = 0;
   // ===== Main pipeline (DETECT ↔ TRACK) =====
   void callbackInference();
   bool wait_for_ack_ms(int timeout_ms);
   
   // ===== Utilities =====
-  void ComputeYawDeg(const cv::Rect2d& box);
-  void ComputePicthDeg(const cv::Rect2d& box);
-  void Yaw_publishState(float yaw_deg);
-  void Picth_publishState(float pitch_deg);
+  void ComputeYawDeg_CalibratedKD(const cv::Rect2d& box);
+  void publishState(double deg);
   void saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                  const cv::Rect2d& roi_img, 
                                  int frame_id,
