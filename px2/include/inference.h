@@ -14,7 +14,6 @@
 #include <opencv2/opencv.hpp>
 #include "rclcpp/rclcpp.hpp"
 #include "custom_msgs/msg/abs_result.hpp"
-
 // Root of your package on disk. Adjust if different.
 #define PKG_PATH "/ros2_ws/work/src/px2/"
 
@@ -77,8 +76,9 @@ private:
   ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
   bool preproc_enable_{false};
   double target_x = -1;
+  double yaw_deg_ = 0.0;
   // ===== Main pipeline (DETECT ↔ TRACK) =====
-  void callbackInference();
+    void callbackInference();
   bool wait_for_ack_ms(int timeout_ms);
   
   // ===== Utilities =====
