@@ -4,6 +4,39 @@
 #include <vector>
 #include <algorithm>
 
+cv::Rect2d findBiggestBBox(const std::vector<Result>& results)
+{
+    // Return empty if no results
+    if (results.empty()) return cv::Rect2d(0, 0, 0, 0);
+
+    cv::Rect2d best_bbox(0, 0, 0, 0);
+    double maxArea = -1.0;
+
+    for (const auto& r : results) {
+        // Calculate dimensions
+        // Using abs ensures positive width even if x1 > x2
+        double width  = std::abs(r.x2 - r.x1); 
+        double height = std::abs(r.y2 - r.y1);
+        double area   = width * height;
+
+        if (area > maxArea) {
+            maxArea = area;
+            
+            // CORRECT ASSIGNMENT:
+            // cv::Rect2d expects: (TopLeft_X, TopLeft_Y, Width, Height)
+            // We use std::min to ensure we get the top-left corner
+            best_bbox = cv::Rect2d(
+                (double)std::min(r.x1, r.x2), 
+                (double)std::min(r.y1, r.y2), 
+                width, 
+                height
+            );
+        }
+    }
+    return best_bbox;
+}
+
+
 /*
 cv::Mat frame_bgr = to_bgr8(frame, enforce_bgr8_);
 cv::Mat frame_for_update = frame_bgr;

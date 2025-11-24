@@ -10,7 +10,7 @@
 
 using namespace std::chrono_literals;
 static sort::SortTracker g_sorter;
-constexpr int AGE_GATE = 5; // allow up to 5 frames without detection
+constexpr int AGE_GATE = 3; // allow up to 5 frames without detection
 
 // ========================= New: Calibration state (file-scope) ======================
 static cv::Mat gK, gD;
@@ -203,32 +203,16 @@ void OnnxInferenceNode::callbackInference()
                   (float)std::max(1, std::abs(r.x2 - r.x1)),
                   (float)std::max(1, std::abs(r.y2 - r.y1)));
       // Use available fields: 'accuracy' (score) and 'obj_id' (class id)
-      dets.push_back(sort::Detection{b, r.accuracy, r.obj_id});
+      dets.emplace_back(b, r.accuracy, r.obj_id);
     }
     // Update SORT and fetch tracks
     auto tracks = g_sorter.update(dets);
 
     (void)tracks; // currently not used for downstream logic here
     /*SORT_INTEGRATION_END*/
-    std::optional<Result> picked;
-    int best_area = -1;
-    for (const auto& r : results) {
-      int w = std::abs(r.x2 - r.x1);
-      int h = std::abs(r.y2 - r.y1);
-      int area = w * h;
-      if (area > best_area) { best_area = area; picked = r; }
-    }
+    cv::Rect2d box = findBiggestBBox(results);
     
-    if (picked){
-      // bbox sanity
-      cv::Rect2d box(
-        std::min(picked->x1, picked->x2),
-        std::min(picked->y1, picked->y2),
-        std::max(1, std::abs(picked->x2 - picked->x1)),
-        std::max(1, std::abs(picked->y2 - picked->y1))
-      );
-      if (box.area() <= 1.f) { ++frame_id; continue; }
-      
+    if (box.area()>=1.f){
       // X
       ComputeYawDeg_CalibratedKD(box);
 
