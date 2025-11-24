@@ -12,6 +12,14 @@ using namespace std::chrono_literals;
 static sort::SortTracker g_sorter;
 constexpr int AGE_GATE = 3; // allow up to 5 frames without detection
 
+
+void just_save(const cv::Mat& frame, int frame_id, const std::string& name_prefix){
+	cv::Mat vis = frame.clone();
+	const std::string out = "/ros2_ws/work/src/px2/data/" + name_prefix + std::to_string(frame_id) + ".png";
+        cv::imwrite(out, vis);
+}
+
+
 // ========================= New: Calibration state (file-scope) ======================
 static cv::Mat gK, gD;
 static bool g_calib_loaded = false;
@@ -148,13 +156,14 @@ void OnnxInferenceNode::ComputeYawDeg_CalibratedKD(const cv::Rect2d& box){
   const cv::Point2f p_meas((float)cx,       (float)cy);
   const cv::Point2f p_tgt ((float)target_x, (float)cy);
   const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
-  double yaw_deg = yaw_rad * 180.0 / M_PI;
-  double servo = 90.0 + yaw_deg;
+  const double delta_deg = yaw_rad * 180.0 / M_PI;
+  yaw_deg_ += delta_deg;
+  double servo = 90.0 + yaw_deg_;
   servo_x_deg_ = std::clamp(servo, 0.0, 180.0);
 
-  //RCLCPP_INFO(this->get_logger(),
-  //"[thirds] W=%d | bbox_cx=%.1f -> target_x=%.1f | e_px=%.1f | yaw=%.2f° | servo=%.2f°",
-  //W, cx, target_x, e_px, yaw_deg, servo_deg_);
+  RCLCPP_INFO(this->get_logger(),
+    "yaw_rad=%.3f | delta_deg=%.2f | yaw_deg_=%.2f | servo_x_deg_=%.2f",
+    yaw_rad, delta_deg, yaw_deg_, servo_x_deg_);
 }
 
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
@@ -203,7 +212,7 @@ void OnnxInferenceNode::callbackInference()
                   (float)std::max(1, std::abs(r.x2 - r.x1)),
                   (float)std::max(1, std::abs(r.y2 - r.y1)));
       // Use available fields: 'accuracy' (score) and 'obj_id' (class id)
-      dets.emplace_back(b, r.accuracy, r.obj_id);
+      dets.push_back(sort::Detection{b, r.accuracy, r.obj_id});
     }
     // Update SORT and fetch tracks
     auto tracks = g_sorter.update(dets);
@@ -215,7 +224,6 @@ void OnnxInferenceNode::callbackInference()
     if (box.area()>=1.f){
       // X
       ComputeYawDeg_CalibratedKD(box);
-
       publishState(static_cast<float>(servo_x_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_"); 
     } else {
@@ -237,10 +245,11 @@ void OnnxInferenceNode::callbackInference()
         if (pred_box.area() > 1.0) {
           // X
           ComputeYawDeg_CalibratedKD(pred_box);
-
           publishState(static_cast<float>(servo_x_deg_));
-          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, "pred_thirds_");
+          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, "detect_thirds_");
         }
+      } else {
+        just_save(frame, frame_id, "detect_thirds_");
       }
     }
     ++frame_id; 
