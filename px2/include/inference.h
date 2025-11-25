@@ -18,7 +18,6 @@
 #define PKG_PATH "/ros2_ws/work/src/px2/"
 
 #include "yolo_inference.h"
-#include "sort_tracker.h" 
 #include "composition_tool.h"
 #include "utils.h"
 
@@ -77,6 +76,10 @@ private:
   bool preproc_enable_{false};
   double target_x = -1;
   double yaw_deg_ = 0.0;
+  double prev_err_deg_ = 0.0;
+  const double MAX_STEP = 5.0;
+  double Ke_gain = 0.5;  // [deg/pixel]
+  double Kd_gain = 0.5;
   // ===== Main pipeline (DETECT ↔ TRACK) =====
     void callbackInference();
   bool wait_for_ack_ms(int timeout_ms);

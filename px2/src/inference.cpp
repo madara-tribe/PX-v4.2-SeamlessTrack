@@ -9,16 +9,12 @@
 #define CALIB_YAML_PATH "/weights/calib_result.yaml" 
 
 using namespace std::chrono_literals;
-static sort::SortTracker g_sorter;
-constexpr int AGE_GATE = 3; // allow up to 5 frames without detection
-
 
 void just_save(const cv::Mat& frame, int frame_id, const std::string& name_prefix){
 	cv::Mat vis = frame.clone();
 	const std::string out = "/ros2_ws/work/src/px2/data/" + name_prefix + std::to_string(frame_id) + ".png";
         cv::imwrite(out, vis);
 }
-
 
 // ========================= New: Calibration state (file-scope) ======================
 static cv::Mat gK, gD;
@@ -150,13 +146,40 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
 }
 
 void OnnxInferenceNode::ComputeYawDeg_CalibratedKD(const cv::Rect2d& box){
+  /*
+  - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
+  - ke_gain : gain parameter for err_deg
+  - Kd_gain : gain parameter for d_err_deg
+  */
   const double cx = box.x + 0.5 * box.width;
   const double cy = box.y + 0.5 * box.height;
   target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
   const cv::Point2f p_meas((float)cx,       (float)cy);
   const cv::Point2f p_tgt ((float)target_x, (float)cy);
   const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
-  const double delta_deg = yaw_rad * 180.0 / M_PI;
+  double err = yaw_rad;
+  double err_deg = err * 180.0 / M_PI;  
+  double d_err_deg = err_deg - prev_err_deg_; 
+  double delta_deg = Ke_gain * err_deg + Kd_gain * d_err_deg;
+  delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
+  yaw_deg_ += delta_deg;
+  double servo = 90.0 + yaw_deg_;
+  servo_x_deg_ = std::clamp(servo, 0.0, 180.0);
+  prev_err_deg_ = err_deg;
+  RCLCPP_INFO(this->get_logger(),
+    "yaw_rad=%.3f | err_deg=%.2f | prev_err_deg_=%.2f | servo_x_deg_=%.2f",
+    yaw_rad, err_deg, prev_err_deg_, servo_x_deg_);
+}
+/*
+void OnnxInferenceNode::ComputeYawDeg_CalibratedKD(const cv::Rect2d& box){
+  const double cx = box.x + 0.5 * box.width;
+  const double cy = box.y + 0.5 * box.height;
+  target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
+  const cv::Point2f p_meas((float)cx,       (float)cy);
+  const cv::Point2f p_tgt ((float)target_x, (float)cy);
+  const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
+  double delta_deg = yaw_rad * 180.0 / M_PI;
+  delta_deg = std::clamp(delta_deg*0.5, -MAX_STEP, MAX_STEP);
   yaw_deg_ += delta_deg;
   double servo = 90.0 + yaw_deg_;
   servo_x_deg_ = std::clamp(servo, 0.0, 180.0);
@@ -165,7 +188,7 @@ void OnnxInferenceNode::ComputeYawDeg_CalibratedKD(const cv::Rect2d& box){
     "yaw_rad=%.3f | delta_deg=%.2f | yaw_deg_=%.2f | servo_x_deg_=%.2f",
     yaw_rad, delta_deg, yaw_deg_, servo_x_deg_);
 }
-
+*/
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                                                   const cv::Rect2d& roi_img,
                                                                   int frame_id,
@@ -203,22 +226,7 @@ void OnnxInferenceNode::callbackInference()
     cv::Mat inputImage = yolo_->preprocess(frame, YOLO_INPUT_H, YOLO_INPUT_W);
     std::vector<Ort::Value> outputTensors = yolo_->RunInference(inputImage);
     std::vector<Result> results = yolo_->postprocess(imsz, outputTensors);
-
-    std::vector<sort::Detection> dets;
-    dets.reserve(results.size());
-    for (const auto& r : results) {
-      cv::Rect2f b((float)std::min(r.x1, r.x2),
-                  (float)std::min(r.y1, r.y2),
-                  (float)std::max(1, std::abs(r.x2 - r.x1)),
-                  (float)std::max(1, std::abs(r.y2 - r.y1)));
-      // Use available fields: 'accuracy' (score) and 'obj_id' (class id)
-      dets.push_back(sort::Detection{b, r.accuracy, r.obj_id});
-    }
-    // Update SORT and fetch tracks
-    auto tracks = g_sorter.update(dets);
-
-    (void)tracks; // currently not used for downstream logic here
-    /*SORT_INTEGRATION_END*/
+    
     cv::Rect2d box = findBiggestBBox(results);
     
     if (box.area()>=1.f){
@@ -227,30 +235,7 @@ void OnnxInferenceNode::callbackInference()
       publishState(static_cast<float>(servo_x_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_"); 
     } else {
-      // 1) Take the best predicted track from SORT
-      const auto& all = g_sorter.all_tracks(); // contains predicted boxes (KF.predict() already ran in update)
-      const sort::Track* best = nullptr;
-
-      // Heuristic: prefer high 'hits' (well-established), then smaller 'time_since_update' (recent)
-      for (const auto& t : all) {
-        if (!best ||
-            t.hits > best->hits ||
-            (t.hits == best->hits && t.time_since_update < best->time_since_update)) {
-          best = &t;
-        }
-      }
-
-      if (best && best->time_since_update <= AGE_GATE) {
-        cv::Rect2d pred_box = best->box;
-        if (pred_box.area() > 1.0) {
-          // X
-          ComputeYawDeg_CalibratedKD(pred_box);
-          publishState(static_cast<float>(servo_x_deg_));
-          saveThirdsOverlayIfNeeded(frame, pred_box, frame_id, "detect_thirds_");
-        }
-      } else {
-        just_save(frame, frame_id, "detect_thirds_");
-      }
+      RCLCPP_INFO(this->get_logger(), "No detection");
     }
     ++frame_id; 
   } 
