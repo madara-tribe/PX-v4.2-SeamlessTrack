@@ -48,7 +48,7 @@ std::vector<Result> YoloDetect::postprocess(cv::Size originalImageSize, std::vec
         (void) confidence;
         if (classNames.at(classPrediction) == TARGET) {
         //if (true) {
-           std::cout << "Target found!" << std::endl;
+           //std::cout << "Target found!" << std::endl;
         
            // Coords should be scaled to the original image. The coords from the model are relative to the model's input height and width.
            x1 = ((x1- pad_size_x)  / model_width_after_padding) * originalImageSize.width ;
@@ -56,9 +56,9 @@ std::vector<Result> YoloDetect::postprocess(cv::Size originalImageSize, std::vec
            y1 = ((y1 - pad_size_y) / model_height_after_padding) * originalImageSize.height ;
            y2 = ((y2 - pad_size_y) / model_height_after_padding) * originalImageSize.height ;
            cv::Rect clipped = clipBox(x1, y1, x2, y2, originalImageSize.width, originalImageSize.height);
-	       std::cout << "Class Name: " << classNames.at(classPrediction) << std::endl;
-           std::cout << "Coords: Top Left (" << clipped.x << ", " << clipped.x + clipped.width << "), Bottom Right (" << clipped.y << ", " << clipped.y + clipped.height << ")" << std::endl;
-           std::cout << "Accuracy: " << accuracy << std::endl;
+	  //     std::cout << "Class Name: " << classNames.at(classPrediction) << std::endl;
+          // std::cout << "Coords: Top Left (" << clipped.x << ", " << clipped.x + clipped.width << "), Bottom Right (" << clipped.y << ", " << clipped.y + clipped.height << ")" << std::endl;
+           //std::cout << "Accuracy: " << accuracy << std::endl;
 
            Result result(clipped.x, clipped.x + clipped.width, clipped.y, clipped.y + clipped.height, classPrediction, accuracy);
 
