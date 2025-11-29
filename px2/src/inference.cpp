@@ -10,11 +10,6 @@
 
 using namespace std::chrono_literals;
 
-void just_save(const cv::Mat& frame, int frame_id, const std::string& name_prefix){
-	cv::Mat vis = frame.clone();
-	const std::string out = "/ros2_ws/work/src/px2/data/" + name_prefix + std::to_string(frame_id) + ".png";
-        cv::imwrite(out, vis);
-}
 
 // ========================= New: Calibration state (file-scope) ======================
 static cv::Mat gK, gD;
@@ -170,25 +165,7 @@ void OnnxInferenceNode::ComputeYawDeg_CalibratedKD(const cv::Rect2d& box){
     "yaw_rad=%.3f | err_deg=%.2f | prev_err_deg_=%.2f | servo_x_deg_=%.2f",
     yaw_rad, err_deg, prev_err_deg_, servo_x_deg_);
 }
-/*
-void OnnxInferenceNode::ComputeYawDeg_CalibratedKD(const cv::Rect2d& box){
-  const double cx = box.x + 0.5 * box.width;
-  const double cy = box.y + 0.5 * box.height;
-  target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
-  const cv::Point2f p_meas((float)cx,       (float)cy);
-  const cv::Point2f p_tgt ((float)target_x, (float)cy);
-  const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
-  double delta_deg = yaw_rad * 180.0 / M_PI;
-  delta_deg = std::clamp(delta_deg*0.5, -MAX_STEP, MAX_STEP);
-  yaw_deg_ += delta_deg;
-  double servo = 90.0 + yaw_deg_;
-  servo_x_deg_ = std::clamp(servo, 0.0, 180.0);
 
-  RCLCPP_INFO(this->get_logger(),
-    "yaw_rad=%.3f | delta_deg=%.2f | yaw_deg_=%.2f | servo_x_deg_=%.2f",
-    yaw_rad, delta_deg, yaw_deg_, servo_x_deg_);
-}
-*/
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                                                   const cv::Rect2d& roi_img,
                                                                   int frame_id,
@@ -212,6 +189,10 @@ void OnnxInferenceNode::callbackInference()
   started_ = true;
   
   RCLCPP_INFO(this->get_logger(), "[px2] Starting DETECT→TRACK pipeline.");
+  
+  // Prepare tracker
+  std::unique_ptr<CustomCSRTTracker> csrt_tracker;
+
   int frame_id = 0;
   cv::Mat frame;
   
@@ -230,7 +211,6 @@ void OnnxInferenceNode::callbackInference()
     cv::Rect2d box = findBiggestBBox(results);
     
     if (box.area()>=1.f){
-      // X
       ComputeYawDeg_CalibratedKD(box);
       publishState(static_cast<float>(servo_x_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_"); 
