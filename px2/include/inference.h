@@ -20,7 +20,7 @@
 #include "yolo_inference.h"
 #include "composition_tool.h"
 #include "utils.h"
-
+#include "custom_csrt_tracker.h"
 // Compute yaw error [rad] from two image points using calibration
 static inline double yawErrFromPixels(const cv::Point2f& pt_meas,
                                       const cv::Point2f& pt_tgt,
@@ -78,13 +78,11 @@ private:
   double yaw_deg_ = 0.0;
   double prev_err_deg_ = 0.0;
   const double MAX_STEP = 5.0;
-  double Ke_gain = 0.5;  // [deg/pixel]
-  double Kd_gain = 0.5;
-  // ===== Main pipeline (DETECT ↔ TRACK) =====
-    void callbackInference();
+  double Ke_gain = 0.4;
+  double Kd_gain = 0.4;
+  // ===== Main pipeline =====
+  void callbackInference();
   bool wait_for_ack_ms(int timeout_ms);
-  
-  // ===== Utilities =====
   void ComputeYawDeg_CalibratedKD(const cv::Rect2d& box);
   void publishState(double deg);
   void saveThirdsOverlayIfNeeded(const cv::Mat& frame,
