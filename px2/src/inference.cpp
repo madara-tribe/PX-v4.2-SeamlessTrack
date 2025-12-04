@@ -6,7 +6,6 @@
 #define IMG_WIDTH 1920
 #define IMG_HEIGHT 1080
 #define ARK_TIME 300
-#define Y_INTERVAL 5
 #define CALIB_YAML_PATH "/weights/calib_result.yaml" 
 
 using namespace std::chrono_literals;
@@ -170,8 +169,7 @@ void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
     "yaw_rad=%.3f | err_deg=%.2f | prev_err_deg_=%.2f | servo_x_deg_=%.2f",
     yaw_rad, err_deg, prev_yawerr_deg_, servo_x_deg_);
 }
-
-void OnnxInferenceNode::ComputePitchDeg(const cv::Rect2d& box){
+void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box){
   const double cx = box.x + 0.5 * box.width;
   const double cy = box.y + 0.5 * box.height;
   const double target_y = IMG_HEIGHT / 2.0;
@@ -183,7 +181,7 @@ void OnnxInferenceNode::ComputePitchDeg(const cv::Rect2d& box){
   double err      = pitch_rad;
   double err_deg  = err * 180.0 / M_PI;
   double d_err_deg = err_deg - prev_pitch_err_deg_;
-  double delta_deg = Ke_gain * err_deg + Kd_gain * d_err_deg;
+  double delta_deg = Ke_picth_gain * err_deg + Kd_pitch_gain * d_err_deg;
   delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
 
   pitch_deg_ += delta_deg;
@@ -242,42 +240,28 @@ void OnnxInferenceNode::callbackInference()
     if (box.area()>=1.f){
       // X angle
       ComputeYawDeg(box);
-      Yaw_publishState(static_cast<float>(servo_x_deg_));
+      //publishState(static_cast<float>(servo_x_deg_));
       
       // y angle
-      if (detected_count % Y_INTERVAL ==0){
-        ComputePicthDeg(box);
-        Picth_publishState(static_cast<float>(servo_y_deg_));
-      }
-      ++detected_count;
+      ComputePicthDeg(box);
+      publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
+ 
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_"); 
     } else {
       RCLCPP_INFO(this->get_logger(), "No detection");
+      saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_"); 
     }
     ++frame_id; 
   } 
 }
 
-void OnnxInferenceNode::Yaw_publishState(double yaw_deg)
+void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
 {
   custom_msgs::msg::AbsResult m;
   m.x_angle = yaw_deg;
-  m.y_angle = 0;
-  RCLCPP_INFO(this->get_logger(), "Publishing servo x: %.2f°", m.x_angle);
-  pub_abs_->publish(m);
-  if (!wait_for_ack_ms(ARK_TIME)) {   // tune timeout
-    RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
-  }
-}
-
-void OnnxInferenceNode::Picth_publishState(float pitch_deg)
-{
-  custom_msgs::msg::AbsResult m;
-  m.x_angle = 0;
   m.y_angle = pitch_deg;
-  RCLCPP_INFO(this->get_logger(), "Publishing servo ,y: %.2f°", m.y_angle);
+  RCLCPP_INFO(this->get_logger(), "Publishing servo x: %.2f° servo y: %.2f°", m.x_angle, m.y_angle);
   pub_abs_->publish(m);
-        
   if (!wait_for_ack_ms(ARK_TIME)) {   // tune timeout
     RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
   }

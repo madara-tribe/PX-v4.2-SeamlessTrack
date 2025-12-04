@@ -34,7 +34,6 @@ def generate_launch_description():
 
     # -------- px3 (serial) arguments --------
     arg_serial   = DeclareLaunchArgument("serial_port",     default_value="/dev/ttyACM0")
-    arg_center_deg   = DeclareLaunchArgument("center_deg",         default_value="90.0",  description="X Servo center (deg) at px3")
     arg_Xcenter_deg   = DeclareLaunchArgument("Xcenter_deg",         default_value="90.0",  description="X Servo center (deg) at px3")
     arg_Ycenter_deg   = DeclareLaunchArgument("Ycenter_deg",         default_value="60.0",  description="Y Servo center (deg) at px3")
     

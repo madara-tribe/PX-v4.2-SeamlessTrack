@@ -12,8 +12,8 @@ from rclpy.executors import MultiThreadedExecutor
 from std_msgs.msg import Bool
 from telemetrix import telemetrix
 
-SERVO_X_PIN = 9
-SERVO_Y_PIN = 10
+SERVO_X_PIN = 10
+SERVO_Y_PIN = 9
 class AngleForwarder(Node):
     def __init__(self):
         super().__init__("px3")
@@ -38,7 +38,7 @@ class AngleForwarder(Node):
             self.board.servo_write(SERVO_Y_PIN, int(180-self.Ycenter_deg))
         except (RuntimeError, OSError) as e:
             pass
-        self.get_logger().info(f'px3: opened serial {port}; centered to {self.center_deg:.1f}°')
+        self.get_logger().info(f'px3: opened serial {port}; Xcentered to {self.Xcenter_deg:.1f}°')
 
         # --- Publish px3_ready (latched) ---
         ready_qos = QoSProfile(
@@ -58,13 +58,11 @@ class AngleForwarder(Node):
         self.subscription = self.create_subscription(AbsResult, "inference", self._on_angle, 10)
    
     def _on_angle(self, msg: AbsResult):
-        #self.board.servo_write(SERVO_PIN, (180 - int(msg.x_angle)))
-        if msg.x_angle !=0:
+        if msg.x_angle:
             self.board.servo_write(SERVO_X_PIN, int(msg.x_angle))
-            time.sleep(0.05)
-        if msg.y_angle !=0:
+            
+        if msg.y_angle:
             self.board.servo_write(SERVO_Y_PIN, int(180-msg.y_angle))
-            time.sleep(0.2)
         # immediate ACK (or add a short sleep if you prefer to wait for motion)
         self.ack_pub.publish(Bool(data=True))
 

@@ -21,6 +21,7 @@ find_package(image_transport REQUIRED)
 # OpenCV
 find_package(OpenCV REQUIRED)
 find_package(custom_msgs REQUIRED)
+
 find_package(OpenCV REQUIRED COMPONENTS core imgproc highgui video tracking)
 
 # ONNX Runtime
