@@ -94,25 +94,24 @@ private:
   bool preproc_enable_{false};
   double target_x = -1;
   double target_y = -1;
-  int detected_count = 0;
   
   // yaw pitch deg
   double yaw_deg_ = 0.0;
   double prev_yawerr_deg_ = 0.0;
   double pitch_deg_ = 0.0;
-  double prev_pitcherr_deg_ = 0.0;
+  double prev_pitch_err_deg_ = 0.0;
   const double MAX_STEP = 5.0;
-  double Ke_gain = 0.4;
-  double Kd_gain = 0.4;
-  
+  double Ke_gain = 0.6;
+  double Kd_gain = 0.6;
+  double Ke_picth_gain = 0.6;
+  double Kd_pitch_gain = 0.6;
   
   // ===== Main pipeline =====
   void callbackInference();
   bool wait_for_ack_ms(int timeout_ms);
   void ComputeYawDeg(const cv::Rect2d& box);
   void ComputePicthDeg(const cv::Rect2d& box);
-  void Yaw_publishState(float yaw_deg);
-  void Picth_publishState(float pitch_deg);
+  void publishState(float yaw_deg, float pitch_deg);
   void saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                  const cv::Rect2d& roi_img, 
                                  int frame_id,
