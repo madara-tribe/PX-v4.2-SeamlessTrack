@@ -20,7 +20,6 @@
 #include "yolo_inference.h"
 #include "composition_tool.h"
 #include "utils.h"
-#include "custom_csrt_tracker.h"
 // Compute yaw error [rad] from two image points using calibration
 static inline double yawErrFromPixels(const cv::Point2f& pt_meas,
                                       const cv::Point2f& pt_tgt,
@@ -65,8 +64,12 @@ private:
   // ===== Flow / state =====
   std::atomic<bool> px3_ready_{false};
   bool started_ = false;               // ensure the long loop runs once
-  double  servo_x_deg_ = 90;                // last commanded servo angle
+  double  servo_x_deg_ = 90;                
+  double  servo_y_deg_ = 90; 
   double Xcenter_deg = 90.0;
+  double Ycenter_deg = 60.0;
+  double y_max_ = 90.0;
+  double y_min_ = 20.0;
   double x_max_ = 90.0;
   double x_min_ = 20.0;
   // ===== Tracking / control params =====
@@ -75,16 +78,26 @@ private:
   ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
   bool preproc_enable_{false};
   double target_x = -1;
+  double target_y = -1;
+  int detected_count = 0;
+  
+  // yaw pitch deg
   double yaw_deg_ = 0.0;
-  double prev_err_deg_ = 0.0;
+  double prev_yawerr_deg_ = 0.0;
+  double pitch_deg_ = 0.0;
+  double prev_pitcherr_deg_ = 0.0;
   const double MAX_STEP = 5.0;
   double Ke_gain = 0.4;
   double Kd_gain = 0.4;
+  
+  
   // ===== Main pipeline =====
   void callbackInference();
   bool wait_for_ack_ms(int timeout_ms);
-  void ComputeYawDeg_CalibratedKD(const cv::Rect2d& box);
-  void publishState(double deg);
+  void ComputeYawDeg(const cv::Rect2d& box);
+  void ComputePicthDeg(const cv::Rect2d& box);
+  void Yaw_publishState(float yaw_deg);
+  void Picth_publishState(float pitch_deg);
   void saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                  const cv::Rect2d& roi_img, 
                                  int frame_id,

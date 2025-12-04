@@ -22,8 +22,12 @@ def generate_launch_description():
     arg_save     = DeclareLaunchArgument("save_frames",     default_value="false")
     arg_xmax     = DeclareLaunchArgument("xmax",     default_value="350.0")
     arg_xmin     = DeclareLaunchArgument("xmin",     default_value="0.0")
+    arg_ymax     = DeclareLaunchArgument("ymax",     default_value="90.0")
+    arg_ymin     = DeclareLaunchArgument("ymin",     default_value="20.0")
 
-    arg_Xcenter_deg   = DeclareLaunchArgument("Xcenter_deg",         default_value="90.0",  description="X Servo center (deg) at px2")
+    arg_Xcenter_deg2   = DeclareLaunchArgument("Xcenter_deg2",         default_value="90.0",  description="X Servo center (deg) at px2")
+    arg_Ycenter_deg2   = DeclareLaunchArgument("Ycenter_deg2",         default_value="60.0",  description="Y Servo center (deg) at px2")
+   
     # Tracker controls
     arg_thirds   = DeclareLaunchArgument("thirds_target_",       default_value="center", description="left|center|right|auto")
     arg_prepro_use  = DeclareLaunchArgument("preprocess_enable", default_value="true",   description="use preproccess")
@@ -31,6 +35,9 @@ def generate_launch_description():
     # -------- px3 (serial) arguments --------
     arg_serial   = DeclareLaunchArgument("serial_port",     default_value="/dev/ttyACM0")
     arg_center_deg   = DeclareLaunchArgument("center_deg",         default_value="90.0",  description="X Servo center (deg) at px3")
+    arg_Xcenter_deg   = DeclareLaunchArgument("Xcenter_deg",         default_value="90.0",  description="X Servo center (deg) at px3")
+    arg_Ycenter_deg   = DeclareLaunchArgument("Ycenter_deg",         default_value="60.0",  description="Y Servo center (deg) at px3")
+    
     # -------- px3 node: opens serial, writes 90°, publishes px3_ready (latched) --------
     px3_node = Node(
         package=LaunchConfiguration("px3_pkg"),
@@ -40,7 +47,8 @@ def generate_launch_description():
         emulate_tty=True,
         parameters=[{
             "serial_port":     LaunchConfiguration("serial_port"),
-            "center_deg":      ParameterValue(LaunchConfiguration("Xcenter_deg"), value_type=float),
+            "Xcenter_deg":      ParameterValue(LaunchConfiguration("Xcenter_deg"), value_type=float),
+            "Ycenter_deg":      ParameterValue(LaunchConfiguration("Ycenter_deg"), value_type=float),
         }]
     )
 
@@ -61,7 +69,10 @@ def generate_launch_description():
                 "preprocess_enable": ParameterValue(LaunchConfiguration("preprocess_enable"), value_type=bool),
                 "xmax": ParameterValue(LaunchConfiguration("xmax"), value_type=float),
                 "xmin": ParameterValue(LaunchConfiguration("xmin"), value_type=float),
-                "Xcenter_deg": ParameterValue(LaunchConfiguration("Xcenter_deg"), value_type=float),
+                "ymax": ParameterValue(LaunchConfiguration("ymax"), value_type=float),
+                "ymin": ParameterValue(LaunchConfiguration("ymin"), value_type=float),
+                "Xcenter_deg2": ParameterValue(LaunchConfiguration("Xcenter_deg2"), value_type=float),
+                "Ycenter_deg2": ParameterValue(LaunchConfiguration("Ycenter_deg2"), value_type=float),
             }]
         )]
     )
@@ -73,10 +84,12 @@ def generate_launch_description():
         
         # px2 args
         arg_camera, arg_lost, arg_save, arg_thirds, arg_prepro_use,
-        arg_Xcenter_deg, arg_xmax, arg_xmin,
+        arg_xmax, arg_xmin, arg_Xcenter_deg2, arg_Ycenter_deg2,
+        arg_ymax, arg_ymin,
+
 
         # px3 args
-        arg_serial, arg_center_deg,
+        arg_serial, arg_Xcenter_deg, arg_Ycenter_deg,
        
         # nodes
         px3_node, px2_node

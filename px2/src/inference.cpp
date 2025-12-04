@@ -10,7 +10,6 @@
 
 using namespace std::chrono_literals;
 
-
 // ========================= New: Calibration state (file-scope) ======================
 static cv::Mat gK, gD;
 static bool g_calib_loaded = false;
@@ -57,8 +56,11 @@ OnnxInferenceNode::OnnxInferenceNode()
   this->declare_parameter<bool>("preprocess_enable", true);
   this->declare_parameter<double>("xmax", 180.0);
   this->declare_parameter<double>("xmin", 0.0);
-  this->declare_parameter<double>("Xcenter_deg", 90.0);
-
+  this->declare_parameter<double>("ymax", 90.0);
+  this->declare_parameter<double>("ymin", 20.0);
+  this->declare_parameter<double>("Xcenter_deg2", 90.0);
+  this->declare_parameter<double>("Ycenter_deg2", 60.0);
+  
   device_path       = this->get_parameter("device_path").as_string();
   lost_max_frames_  = this->get_parameter("lost_max_frames").as_int();
   save_frames_      = this->get_parameter("save_frames").as_bool();
@@ -66,8 +68,10 @@ OnnxInferenceNode::OnnxInferenceNode()
   preproc_enable_ = this->get_parameter("preprocess_enable").as_bool();  
   x_max_ = this->get_parameter("xmax").as_double();  
   x_min_ = this->get_parameter("xmin").as_double();  
-  Xcenter_deg = this->get_parameter("Xcenter_deg").as_double();  
-  
+  y_max_ = this->get_parameter("ymax").as_double();  
+  y_min_ = this->get_parameter("ymin").as_double();  
+  Xcenter_deg = this->get_parameter("Xcenter_deg2").as_double();  
+  Ycenter_deg = this->get_parameter("Ycenter_deg2").as_double();  
   // ----- Publisher for servo setpoints -----
   rclcpp::QoS qos(10);
   qos.reliable().durability_volatile(); // stream; don"t latch servo commands
@@ -140,7 +144,7 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
       [this]{ return ack_ready_; });
 }
 
-void OnnxInferenceNode::ComputeYawDeg_CalibratedKD(const cv::Rect2d& box){
+void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
   /*
   - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
   - ke_gain : gain parameter for err_deg
@@ -154,31 +158,61 @@ void OnnxInferenceNode::ComputeYawDeg_CalibratedKD(const cv::Rect2d& box){
   const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
   double err = yaw_rad;
   double err_deg = err * 180.0 / M_PI;  
-  double d_err_deg = err_deg - prev_err_deg_; 
+  double d_err_deg = err_deg - prev_yawerr_deg_; 
   double delta_deg = Ke_gain * err_deg + Kd_gain * d_err_deg;
   delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
   yaw_deg_ += delta_deg;
   double servo = 90.0 + yaw_deg_;
   servo_x_deg_ = std::clamp(servo, 0.0, 180.0);
-  prev_err_deg_ = err_deg;
+  prev_yawerr_deg_ = err_deg;
   RCLCPP_INFO(this->get_logger(),
     "yaw_rad=%.3f | err_deg=%.2f | prev_err_deg_=%.2f | servo_x_deg_=%.2f",
-    yaw_rad, err_deg, prev_err_deg_, servo_x_deg_);
+    yaw_rad, err_deg, prev_yawerr_deg_, servo_x_deg_);
+}
+
+void OnnxInferenceNode::ComputePitchDeg(const cv::Rect2d& box){
+  /*
+  - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
+  - ke_gain : gain parameter for err_deg
+  - Kd_gain : gain parameter for d_err_deg
+  */
+  const double cx = box.x + 0.5 * box.width;
+  const double cy = box.y + 0.5 * box.height;
+  target_x = thirdsX(IMG_WIDTH, thirds_target_, cx);
+  const cv::Point2f p_meas((float)cx,       (float)cy);
+  const cv::Point2f p_tgt ((float)target_x, (float)cy);
+  const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
+  double err = yaw_rad;
+  double err_deg = err * 180.0 / M_PI;  
+  double d_err_deg = err_deg - prev_pitcherr_deg_; 
+  double delta_deg = Ke_gain * err_deg + Kd_gain * d_err_deg;
+  delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
+  pitch_deg_ += delta_deg;
+  double servo = 90.0 + pitch_deg_;
+  servo_y_deg_ = std::clamp(servo, 0.0, 180.0);
+  prev_pitcherr_deg_ = err_deg;
+  RCLCPP_INFO(this->get_logger(),
+    "yaw_rad=%.3f | err_deg=%.2f | prev_err_deg_=%.2f | servo_y_deg_=%.2f",
+    yaw_rad, err_deg, prev_pitcherr_deg_, servo_y_deg_);
 }
 
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
-                                                                  const cv::Rect2d& roi_img,
-                                                                  int frame_id,
-                                                                  const std::string& name_prefix)
+                                                  const cv::Rect2d& roi_img,
+                                                  int frame_id,
+                                                  const std::string& name_prefix)
 {
   if (!this->save_frames_) return;
   cv::Mat vis = frame.clone();
-  // draw thirds grid + target marker
-  drawThirdsOverlay(vis, /*grid*/ {0,255,255}, /*mark*/ {0,0,255},
-                    static_cast<int>(std::lround(target_x)), IMG_HEIGHT/2);
+  //   X: (target_x, H/2), color red
+  //   Y: (W/2, target_y), color magenta
+  drawThirdsOverlayXY(vis,
+                      (target_x >= 0 ? static_cast<int>(std::lround(target_x)) : -1),
+                      (target_y >= 0 ? static_cast<int>(std::lround(target_y)) : -1),
+                      /*grid*/ {0,255,255}, /*x_color*/ {0,0,255}, /*y_color*/ {255,0,255});
   cv::rectangle(vis, roi_img, {0,255,0}, 2);
   const std::string out = this->pkg_path + "data/" + name_prefix
                         + std::to_string(frame_id) + ".png";
+  std::cout << "image saved!: " << out << std::endl;
   cv::imwrite(out, vis);
 }
 
@@ -189,10 +223,6 @@ void OnnxInferenceNode::callbackInference()
   started_ = true;
   
   RCLCPP_INFO(this->get_logger(), "[px2] Starting DETECT→TRACK pipeline.");
-  
-  // Prepare tracker
-  std::unique_ptr<CustomCSRTTracker> csrt_tracker;
-
   int frame_id = 0;
   cv::Mat frame;
   
@@ -211,8 +241,16 @@ void OnnxInferenceNode::callbackInference()
     cv::Rect2d box = findBiggestBBox(results);
     
     if (box.area()>=1.f){
-      ComputeYawDeg_CalibratedKD(box);
-      publishState(static_cast<float>(servo_x_deg_));
+      // X angle
+      ComputeYawDeg(box);
+      Yaw_publishState(static_cast<float>(servo_x_deg_));
+      
+      // y angle
+      if (detected_count % Y_INTERVAL ==0){
+        ComputePicthDeg(box);
+        Picth_publishState(static_cast<float>(servo_y_deg_));
+      }
+      ++detected_count;
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_"); 
     } else {
       RCLCPP_INFO(this->get_logger(), "No detection");
@@ -221,11 +259,24 @@ void OnnxInferenceNode::callbackInference()
   } 
 }
 
-void OnnxInferenceNode::publishState(double deg)
+void OnnxInferenceNode::Yaw_publishState(double yaw_deg)
 {
   custom_msgs::msg::AbsResult m;
-  m.x_angle = deg;
-  RCLCPP_INFO(this->get_logger(), "Publishing servo setpoint: %.2f°", m.x_angle);
+  m.x_angle = yaw_deg;
+  m.y_angle = 0;
+  RCLCPP_INFO(this->get_logger(), "Publishing servo x: %.2f°", m.x_angle);
+  pub_abs_->publish(m);
+  if (!wait_for_ack_ms(ARK_TIME)) {   // tune timeout
+    RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
+  }
+}
+
+void OnnxInferenceNode::Picth_publishState(float pitch_deg)
+{
+  custom_msgs::msg::AbsResult m;
+  m.x_angle = 0;
+  m.y_angle = pitch_deg;
+  RCLCPP_INFO(this->get_logger(), "Publishing servo ,y: %.2f°", m.y_angle);
   pub_abs_->publish(m);
         
   if (!wait_for_ack_ms(ARK_TIME)) {   // tune timeout
