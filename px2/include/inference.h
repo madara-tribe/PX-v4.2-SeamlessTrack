@@ -32,7 +32,22 @@ static inline double yawErrFromPixels(const cv::Point2f& pt_meas,
   return std::atan2(dx, 1.0);           // yaw error (rad)
 }
 
+static inline double pitchErrFromPixels(const cv::Point2f& pt_meas,
+                                        const cv::Point2f& pt_tgt,
+                                        const cv::Mat& K, const cv::Mat& D)
+{
+  // 1) undistort to normalized camera plane (z = 1)
+  std::vector<cv::Point2f> src{pt_meas, pt_tgt}, und;
+  cv::undistortPoints(src, und, K, D, cv::noArray(), cv::noArray());
 
+  // 2) vertical delta on normalized plane.
+  //    target - meas:
+  //    dy > 0 means target is "below" meas in normalized coords.
+  const float dy = und[1].y - und[0].y;
+
+  // 3) small-angle approximation: pitch ≈ dy when z=1 -> atan2(dy, 1)
+  return std::atan2(dy, 1.0);   // pitch error (rad)
+}
 
 
 namespace onnx_inference
