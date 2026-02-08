@@ -14,8 +14,19 @@ add_executable(hw_px3 src/main.cpp)
 ament_target_dependencies(hw_px3 rclcpp std_msgs custom_msgs)
 target_compile_features(hw_px3 PUBLIC cxx_std_17)
 
+# ★追加：ヘッダ探索パス
+target_include_directories(hw_px3 PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+)
+
 install(TARGETS hw_px3
   DESTINATION lib/${PROJECT_NAME})
+
+# ★追加：ヘッダをインストール
+install(DIRECTORY include/
+  DESTINATION include
+)
 
 ament_package()
 
