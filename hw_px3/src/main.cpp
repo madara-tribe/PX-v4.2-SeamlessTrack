@@ -82,10 +82,14 @@ public:
       return;
     }
 
-    // （任意）detach を送ってからクローズ
+    // detach を送ってから確実に届かせる
     try {
       servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
       servo_detach(static_cast<uint8_t>(SERVO_Y_PIN));
+
+      // ★送信完了待ち + Arduino処理待ち
+      drain_tx();
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
     } catch (...) {
       // close優先
     }
@@ -97,6 +101,7 @@ public:
       fd_ = -1;
     }
   }
+
 
 private:
   static speed_t to_speed_t(int baudrate) {
@@ -199,7 +204,12 @@ private:
       drain_thread_.join();
     }
   }
-
+  void drain_tx() {
+      if (fd_ >= 0) {
+        // 送信バッファが空になるまで待つ（最後のDETACH等が落ちるのを防ぐ）
+        tcdrain(fd_);
+      }
+    }
 private:
   std::string port_;
   int baudrate_{115200};
@@ -232,16 +242,22 @@ public:
 
       // Arduino reset待ち（送信前）
       std::this_thread::sleep_for(std::chrono::seconds(4));
+      board_->servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+      board_->servo_detach(static_cast<uint8_t>(SERVO_Y_PIN));
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
 
       // X attach
       board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2400);
-      // Y attach（★ここが落ちやすいので間隔を空ける）
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
       board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 544, 2400);
-      std::this_thread::sleep_for(std::chrono::seconds(2));
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
       // センタ
       board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), static_cast<int>(x_center_deg_));
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
       board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), static_cast<int>(y_center_deg_));
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
 
       RCLCPP_INFO(get_logger(),
@@ -292,7 +308,6 @@ private:
     ack.data = true;
     ack_pub_->publish(ack);
   }
-
 private:
   double x_center_deg_{20.0};
   double y_center_deg_{40.0};
