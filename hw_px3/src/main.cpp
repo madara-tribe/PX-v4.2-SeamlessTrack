@@ -235,19 +235,19 @@ AngleForwarder::AngleForwarder()
     board_->servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
     board_->servo_detach(static_cast<uint8_t>(SERVO_Y_PIN));
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
     // attach（必要ならここに30ms間隔を入れて安定化してもOK）
     board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2400);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 544, 2400);
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
     // center
     board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), static_cast<int>(x_center_deg_));
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
     board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), static_cast<int>(y_center_deg_));
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
 
     RCLCPP_INFO(
       get_logger(),
