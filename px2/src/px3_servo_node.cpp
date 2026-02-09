@@ -181,7 +181,7 @@ void TelemetrixSerial::stop_drain_thread()
 // ======================= Px3ServoNode =======================
 
 Px3ServoNode::Px3ServoNode()
-: Node("px3")
+: Node("px3_embedded")
 {
   // px3 のパラメータ（以前と同名）
   declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
@@ -193,6 +193,8 @@ Px3ServoNode::Px3ServoNode()
   const auto baud = get_parameter("baudrate").as_int();
   x_center_deg_ = get_parameter("Xcenter_deg").as_double();
   y_center_deg_ = get_parameter("Ycenter_deg").as_double();
+
+  bool init_ok = false;
 
   try {
     board_ = std::make_unique<TelemetrixSerial>(port, baud);
@@ -216,9 +218,11 @@ Px3ServoNode::Px3ServoNode()
     const int x0 = static_cast<int>(x_center_deg_);
     const int y0 = static_cast<int>(y_center_deg_);
     board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), x0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
     board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), y0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+
+    init_ok = true;
 
     RCLCPP_INFO(get_logger(),
       "px3: serial OK %s; Xcenter=%.1f Ycenter=%.1f",
@@ -227,7 +231,19 @@ Px3ServoNode::Px3ServoNode()
   } catch (const std::exception& e) {
     RCLCPP_ERROR(get_logger(), "px3: serial init failed: %s", e.what());
   }
-  
+
+  // px3_ready (latched)
+  auto ready_qos = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
+  ready_pub_ = create_publisher<std_msgs::msg::Bool>("px3_ready", ready_qos);
+
+  std_msgs::msg::Bool ready_msg;
+  // 以前は常に True を投げていたが、統合後は init 成功時のみ True の方が安全
+  ready_msg.data = init_ok;
+  ready_pub_->publish(ready_msg);
+
+  // ACK publisher
+  ack_pub_ = create_publisher<std_msgs::msg::Bool>("px3_ack", 10);
+
   // Subscribe setpoints
   sub_ = create_subscription<custom_msgs::msg::AbsResult>(
     "inference", 10,
@@ -247,13 +263,15 @@ void Px3ServoNode::on_angle(const custom_msgs::msg::AbsResult::SharedPtr msg)
   if (board_) {
     if (msg->x_angle != 0.0f) {
       board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), static_cast<int>(msg->x_angle));
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
     if (msg->y_angle != 0.0f) {
       board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), static_cast<int>(msg->y_angle));
-      std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
   }
+
+  std_msgs::msg::Bool ack;
+  ack.data = true;
+  ack_pub_->publish(ack);
 }
 
 } // namespace px3_embedded

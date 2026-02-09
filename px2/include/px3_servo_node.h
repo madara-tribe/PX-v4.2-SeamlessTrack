@@ -70,6 +70,9 @@ private:
   double y_center_deg_{60.0};
 
   std::unique_ptr<TelemetrixSerial> board_;
+
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ready_pub_;
+  rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ack_pub_;
   rclcpp::Subscription<custom_msgs::msg::AbsResult>::SharedPtr sub_;
 };
 
