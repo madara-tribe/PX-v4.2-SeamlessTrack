@@ -61,6 +61,14 @@ private:
   // ===== ROS I/O =====
   rclcpp::TimerBase::SharedPtr timer_;
   rclcpp::Publisher<custom_msgs::msg::AbsResult>::SharedPtr pub_abs_;
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr px3_ready_sub_;
+
+  // --- ACK from px3 ---
+  rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr px3_ack_sub_;
+  rclcpp::CallbackGroup::SharedPtr ack_group_;
+  std::mutex ack_mtx_;
+  std::condition_variable ack_cv_;
+  bool ack_ready_ = false;
 
   // ===== Config / resources =====
   std::string pkg_path = PKG_PATH;
@@ -69,6 +77,7 @@ private:
   std::unique_ptr<YoloDetect> yolo_;
 
   // ===== Flow / state =====
+  std::atomic<bool> px3_ready_{false};
   bool started_ = false;               // ensure the long loop runs once
   double  servo_x_deg_ = 90;                
   double  servo_y_deg_ = 90; 
@@ -99,6 +108,7 @@ private:
   
   // ===== Main pipeline =====
   void callbackInference();
+  bool wait_for_ack_ms(int timeout_ms);
   void ComputeYawDeg(const cv::Rect2d& box);
   void ComputePicthDeg(const cv::Rect2d& box);
   void publishState(float yaw_deg, float pitch_deg);
