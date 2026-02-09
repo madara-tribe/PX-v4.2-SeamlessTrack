@@ -1,11 +1,10 @@
 #include "inference.h"
-
+#include "px3_servo_node.h"  
 #define ONNX_YOLO_PATH "/weights/yolov7Tiny_640_640.onnx"
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
 #define IMG_WIDTH 1920
 #define IMG_HEIGHT 1080
-#define ARK_TIME 300
 #define CALIB_YAML_PATH "/weights/calib_result.yaml" 
 
 using namespace std::chrono_literals;
@@ -49,7 +48,7 @@ OnnxInferenceNode::OnnxInferenceNode()
 : Node("px2")
 {
   // ----- Params -----
-  this->declare_parameter<std::string>("device_path", "/dev/video2");
+  this->declare_parameter<std::string>("device_path", "/dev/video0");
   this->declare_parameter<int>("lost_max_frames", 15);
   this->declare_parameter<bool>("save_frames", false);
   this->declare_parameter<std::string>("thirds_target_", "center");
@@ -76,36 +75,7 @@ OnnxInferenceNode::OnnxInferenceNode()
   rclcpp::QoS qos(10);
   qos.reliable().durability_volatile(); // stream; don"t latch servo commands
   pub_abs_ = this->create_publisher<custom_msgs::msg::AbsResult>("inference", qos);
-  
-  // Create a reentrant group so ACK callback can run while we wait
-  ack_group_ = this->create_callback_group(rclcpp::CallbackGroupType::Reentrant);
-  rclcpp::SubscriptionOptions opts;
-  opts.callback_group = ack_group_;
-  
-  px3_ack_sub_ = this->create_subscription<std_msgs::msg::Bool>(
-      "px3_ack", rclcpp::QoS(10),
-      [this](std_msgs::msg::Bool::ConstSharedPtr m) {
-        if (!m->data) return;
-        {
-          std::lock_guard<std::mutex> lk(ack_mtx_);
-          ack_ready_ = true;
-        }
-        ack_cv_.notify_one();
-      },
-      opts);
 
-  // ----- px3_ready (latched) -----
-  rclcpp::QoS ready_qos(1);
-  ready_qos.reliable().transient_local();  // receive latched True
-  px3_ready_sub_ = this->create_subscription<std_msgs::msg::Bool>(
-    "px3_ready", ready_qos,
-    [this](const std_msgs::msg::Bool::SharedPtr msg){
-      if (msg->data) {
-        px3_ready_ = true;
-        RCLCPP_INFO(this->get_logger(), "px2: received px3_ready=True");
-      }
-    });
-  
   // ----- Open camera -----
   RCLCPP_INFO(this->get_logger(), "Opening camera at: %s", device_path.c_str());
   cap_.open(device_path); // optionally: cap_.open(device_path, cv::CAP_V4L2);
@@ -132,16 +102,6 @@ OnnxInferenceNode::OnnxInferenceNode()
 
   // Run the pipeline once when allowed
   timer_ = this->create_wall_timer(50ms, std::bind(&OnnxInferenceNode::callbackInference, this));
-}
-
-// Block until ACK or timeout
-bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
-{
-  std::unique_lock<std::mutex> lk(ack_mtx_);
-  ack_ready_ = false;
-  return ack_cv_.wait_for(
-      lk, std::chrono::milliseconds(timeout_ms),
-      [this]{ return ack_ready_; });
 }
 
 void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
@@ -215,10 +175,6 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
 
 void OnnxInferenceNode::callbackInference()
 {
-  // ensure we start only once, and only after px3_ready flips us on
-  if (started_ || !px3_ready_) return;
-  started_ = true;
-  
   RCLCPP_INFO(this->get_logger(), "[px2] Starting DETECT→TRACK pipeline.");
   int frame_id = 0;
   cv::Mat frame;
@@ -262,22 +218,29 @@ void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
   m.y_angle = pitch_deg;
   RCLCPP_INFO(this->get_logger(), "Publishing servo x: %.2f° servo y: %.2f°", m.x_angle, m.y_angle);
   pub_abs_->publish(m);
-  if (!wait_for_ack_ms(ARK_TIME)) {   // tune timeout
-    RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
-  }
 }
 
 }  // namespace onnx_inference
 
 int main(int argc, char * argv[])
 {
-  rclcpp::NodeOptions options;
   rclcpp::init(argc, argv);
-  auto node = std::make_shared<onnx_inference::OnnxInferenceNode>();
+
+  // px3
+  auto px3_node = std::make_shared<px3_embedded::Px3ServoNode>();
+
+  // px2
+  auto px2_node = std::make_shared<onnx_inference::OnnxInferenceNode>();
+
   rclcpp::ExecutorOptions opts;
-  rclcpp::executors::MultiThreadedExecutor exec(opts, /*number_of_threads=*/4);
-  exec.add_node(node);
+  rclcpp::executors::MultiThreadedExecutor exec(opts, /*threads=*/4);
+
+  exec.add_node(px3_node);
+  exec.add_node(px2_node);
+
   exec.spin();
+
   rclcpp::shutdown();
   return 0;
 }
+
