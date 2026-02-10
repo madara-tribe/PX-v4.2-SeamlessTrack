@@ -21,6 +21,7 @@ find_package(image_transport REQUIRED)
 # OpenCV
 find_package(OpenCV REQUIRED)
 find_package(custom_msgs REQUIRED)
+
 find_package(OpenCV REQUIRED COMPONENTS core imgproc highgui video tracking)
 
 # ONNX Runtime
@@ -35,6 +36,7 @@ include_directories(
 # Project ==> Node
 add_executable(${PROJECT_NAME} 
   src/inference.cpp 
+  src/px3_servo_node.cpp
   src/yolo_inference.cpp
 )
 
