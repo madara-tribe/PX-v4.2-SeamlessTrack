@@ -69,6 +69,7 @@ private:
   std::mutex ack_mtx_;
   std::condition_variable ack_cv_;
   bool ack_ready_ = false;
+  bool center_sent_ = true;
 
   // ===== Config / resources =====
   std::string pkg_path = PKG_PATH;

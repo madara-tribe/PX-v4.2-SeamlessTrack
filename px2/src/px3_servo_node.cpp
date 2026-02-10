@@ -186,14 +186,8 @@ Px3ServoNode::Px3ServoNode()
   // px3 のパラメータ（以前と同名）
   declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
   declare_parameter<int>("baudrate", 115200);
-  declare_parameter<double>("Xcenter_deg", 90.0);
-  declare_parameter<double>("Ycenter_deg", 60.0);
-
   const auto port = get_parameter("serial_port").as_string();
   const auto baud = get_parameter("baudrate").as_int();
-  x_center_deg_ = get_parameter("Xcenter_deg").as_double();
-  y_center_deg_ = get_parameter("Ycenter_deg").as_double();
-
   bool init_ok = false;
 
   try {
@@ -211,22 +205,11 @@ Px3ServoNode::Px3ServoNode()
     // attach（連打しない）
     board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2400);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 544, 2400);
+    board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 544, 2000);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
-    // center（取りこぼし防止で2回）
-    const int x0 = static_cast<int>(x_center_deg_);
-    const int y0 = static_cast<int>(y_center_deg_);
-    board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), x0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), y0);
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-
     init_ok = true;
-
-    RCLCPP_INFO(get_logger(),
-      "px3: serial OK %s; Xcenter=%.1f Ycenter=%.1f",
-      port.c_str(), x_center_deg_, y_center_deg_);
+    RCLCPP_INFO(get_logger(), "px3: serial OK");
 
   } catch (const std::exception& e) {
     RCLCPP_ERROR(get_logger(), "px3: serial init failed: %s", e.what());
@@ -275,22 +258,3 @@ void Px3ServoNode::on_angle(const custom_msgs::msg::AbsResult::SharedPtr msg)
 }
 
 } // namespace px3_embedded
-
-// ======================= 旧 px3 standalone main（統合のためコメントアウト） =======================
-// 【要件2】削除せず、確認用に残す
-/*
-int main(int argc, char** argv) {
-  rclcpp::init(argc, argv);
-
-  auto node = std::make_shared<px3_embedded::Px3ServoNode>();
-
-  rclcpp::ExecutorOptions opts;
-  rclcpp::executors::MultiThreadedExecutor exec(opts, 4);
-  exec.add_node(node);
-  exec.spin();
-
-  rclcpp::shutdown();
-  return 0;
-}
-*/
-
