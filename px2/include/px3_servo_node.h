@@ -66,9 +66,6 @@ private:
   void on_angle(const custom_msgs::msg::AbsResult::SharedPtr msg);
 
 private:
-  double x_center_deg_{90.0};
-  double y_center_deg_{60.0};
-
   std::unique_ptr<TelemetrixSerial> board_;
 
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ready_pub_;

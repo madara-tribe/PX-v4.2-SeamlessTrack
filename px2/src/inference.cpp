@@ -5,7 +5,7 @@
 #define YOLO_INPUT_W 640
 #define IMG_WIDTH 1920
 #define IMG_HEIGHT 1080
-#define ARK_TIME 50
+#define ARK_TIME 10
 #define CALIB_YAML_PATH "/weights/calib_result.yaml" 
 
 using namespace std::chrono_literals;
@@ -58,8 +58,8 @@ OnnxInferenceNode::OnnxInferenceNode()
   this->declare_parameter<double>("xmin", 0.0);
   this->declare_parameter<double>("ymax", 90.0);
   this->declare_parameter<double>("ymin", 20.0);
-  this->declare_parameter<double>("Xcenter_deg2", 90.0);
-  this->declare_parameter<double>("Ycenter_deg2", 60.0);
+  this->declare_parameter<double>("Xcenter_deg", 90.0);
+  this->declare_parameter<double>("Ycenter_deg", 60.0);
   
   device_path       = this->get_parameter("device_path").as_string();
   lost_max_frames_  = this->get_parameter("lost_max_frames").as_int();
@@ -70,8 +70,8 @@ OnnxInferenceNode::OnnxInferenceNode()
   x_min_ = this->get_parameter("xmin").as_double();  
   y_max_ = this->get_parameter("ymax").as_double();  
   y_min_ = this->get_parameter("ymin").as_double();  
-  Xcenter_deg = this->get_parameter("Xcenter_deg2").as_double();  
-  Ycenter_deg = this->get_parameter("Ycenter_deg2").as_double();  
+  Xcenter_deg = this->get_parameter("Xcenter_deg").as_double();  
+  Ycenter_deg = this->get_parameter("Ycenter_deg").as_double();  
   // ----- Publisher for servo setpoints -----
   rclcpp::QoS qos(10);
   qos.reliable().durability_volatile(); // stream; don"t latch servo commands
@@ -219,6 +219,16 @@ void OnnxInferenceNode::callbackInference()
   if (started_ || !px3_ready_) return;
   started_ = true;
   
+  // [ADD] Send initial center from px2 via publishState() (only once).
+  // NOTE: Do this AFTER spin starts (timer callback), so px3 subscriber + ACK can run.
+  if (center_sent_) {
+    publishState(static_cast<float>(Xcenter_deg), static_cast<float>(Ycenter_deg));
+    center_sent_ = true;
+    RCLCPP_INFO(this->get_logger(),
+      "px2: initial center sent via publishState(): X=%.2f Y=%.2f",
+      Xcenter_deg, Ycenter_deg);
+  }
+
   RCLCPP_INFO(this->get_logger(), "[px2] Starting DETECT→TRACK pipeline.");
   int frame_id = 0;
   cv::Mat frame;
