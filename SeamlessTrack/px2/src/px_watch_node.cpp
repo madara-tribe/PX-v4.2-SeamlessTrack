@@ -1,6 +1,6 @@
 #include "px_watch_node.h"
 #include <chrono>
-#include <thread>
+#include <functional>
 
 using namespace std::chrono_literals;
 
@@ -27,33 +27,72 @@ PxWatchNode::PxWatchNode() : Node("px_watch")
   // latched wakeup topic
   auto qos = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
   wakeup_pub_ = create_publisher<std_msgs::msg::Bool>("px_wakeup", qos);
-
-  // allow other nodes to force wakeup (optional)
   wakeup_sub_ = create_subscription<std_msgs::msg::Bool>(
     "px_wakeup", qos,
-    [this](const std_msgs::msg::Bool::SharedPtr msg){
-      if (msg->data) external_force_wakeup_.store(true);
-    });
+    std::bind(&PxWatchNode::onWakeupMsg, this, std::placeholders::_1));
 
-  cap_.open(device_path_);
-  if (!cap_.isOpened()) {
-    RCLCPP_ERROR(get_logger(), "px_watch: Failed to open camera: %s", device_path_.c_str());
-    rclcpp::shutdown();
-    return;
-  }
-  cap_.set(cv::CAP_PROP_FRAME_WIDTH, width_);
-  cap_.set(cv::CAP_PROP_FRAME_HEIGHT, height_);
-  if (fps_ > 0.0) cap_.set(cv::CAP_PROP_FPS, fps_);
-
+  // Start in WATCH. Publish initial false (latched) so late joiners see the state.
   publishWakeup(false);
-  last_publish_time_ = now();
+  watch_enabled_ = true;
+  wakeup_state_ = false;
 
-  // run tick at a small interval; we control effective fps by sleeping
+  // Try to open camera for WATCH. If px2 currently owns it, we keep running and retry in tick().
+  if (!openCameraIfNeeded()) {
+    RCLCPP_WARN(get_logger(), "px_watch: camera open failed at startup (will retry): %s",
+                device_path_.c_str());
+  }
+
+  // run tick at a small interval; we control effective fps by throttling
   timer_ = create_wall_timer(50ms, std::bind(&PxWatchNode::tick, this));
 
   RCLCPP_INFO(get_logger(),
     "px_watch: started (%dx%d @ %.2ffps) diff_th=%d ratio_th=%.4f min_frames=%d",
     width_, height_, fps_, diff_thresh_, ratio_thresh_, min_frames_);
+}
+
+void PxWatchNode::onWakeupMsg(const std_msgs::msg::Bool::SharedPtr msg)
+{
+  // /px_wakeup=true  -> px2 active, WATCH should release camera
+  // /px_wakeup=false -> WATCH resumes and can open camera again
+  const bool incoming = msg->data;
+  wakeup_state_ = incoming;
+
+  if (wakeup_state_) {
+    watch_enabled_ = false;
+    closeCamera();
+  } else {
+    watch_enabled_ = true;
+    resetMotionState();
+    // Try to re-open camera immediately; if it fails (px2 not released yet), tick() will retry.
+    (void)openCameraIfNeeded();
+  }
+}
+
+bool PxWatchNode::openCameraIfNeeded()
+{
+  std::lock_guard<std::mutex> lk(cam_mtx_);
+  if (cap_.isOpened()) return true;
+
+  cap_.open(device_path_);
+  if (!cap_.isOpened()) {
+    return false;
+  }
+  cap_.set(cv::CAP_PROP_FRAME_WIDTH, width_);
+  cap_.set(cv::CAP_PROP_FRAME_HEIGHT, height_);
+  if (fps_ > 0.0) cap_.set(cv::CAP_PROP_FPS, fps_);
+  return true;
+}
+
+void PxWatchNode::closeCamera()
+{
+  std::lock_guard<std::mutex> lk(cam_mtx_);
+  if (cap_.isOpened()) cap_.release();
+}
+
+void PxWatchNode::resetMotionState()
+{
+  motion_streak_ = 0;
+  prev_gray_.release();
 }
 
 bool PxWatchNode::detectMotion(const cv::Mat& bgr)
@@ -75,7 +114,8 @@ bool PxWatchNode::detectMotion(const cv::Mat& bgr)
   cv::threshold(diff, thr, diff_thresh_, 255, cv::THRESH_BINARY);
 
   const int motion_pixels = cv::countNonZero(thr);
-  const double ratio = static_cast<double>(motion_pixels) / (static_cast<double>(width_) * height_);
+  const double ratio = static_cast<double>(motion_pixels) /
+                       (static_cast<double>(width_) * static_cast<double>(height_));
 
   prev_gray_ = gray;
 
@@ -87,8 +127,10 @@ bool PxWatchNode::detectMotion(const cv::Mat& bgr)
 
 void PxWatchNode::publishWakeup(bool on)
 {
-  if (wakeup_state_ == on) return;
+  // Publish at least once even if initial state is false.
+  if (published_once_ && wakeup_state_ == on) return;
   wakeup_state_ = on;
+  published_once_ = true;
 
   std_msgs::msg::Bool m;
   m.data = on;
@@ -99,6 +141,12 @@ void PxWatchNode::publishWakeup(bool on)
 
 void PxWatchNode::tick()
 {
+  // If px2 is active, WATCH is disabled and should not access the camera.
+  if (!watch_enabled_) return;
+
+  // If camera is not available yet, keep retrying.
+  if (!openCameraIfNeeded()) return;
+
   // throttle loop to target watch fps even if CAP_PROP_FPS ignored
   const double fps = (fps_ > 0.0 ? fps_ : 2.0);
   static auto last = std::chrono::steady_clock::now();
@@ -108,16 +156,21 @@ void PxWatchNode::tick()
   last = nowt;
 
   cv::Mat frame;
-  if (!cap_.read(frame) || frame.empty()) return;
-
-  const bool force = external_force_wakeup_.exchange(false);
-  const bool motion = detectMotion(frame);
-
-  if (force || motion) {
-    publishWakeup(true);
+  {
+    std::lock_guard<std::mutex> lk(cam_mtx_);
+    if (!cap_.isOpened()) return;
+    if (!cap_.read(frame) || frame.empty()) return;
   }
-  // NOTE: OFFに戻すのは px2（COOLDOWN）側に任せる設計にしている
-  // もし watch だけで戻したいなら「一定時間動きなし」タイマーを追加する
+
+  const bool motion = detectMotion(frame);
+  if (motion) {
+    // Request px2 to start DETECT+TRACK.
+    publishWakeup(true);
+
+    // Immediately release camera to avoid contention.
+    watch_enabled_ = false;
+    closeCamera();
+  }
+  // OFF is handled by px2 (COOLDOWN): px2 publishes /px_wakeup=false on lost.
 }
 } // namespace px_watch
-

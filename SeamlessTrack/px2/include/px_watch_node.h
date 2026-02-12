@@ -1,5 +1,6 @@
 #pragma once
 #include <atomic>
+#include <mutex>
 #include <string>
 #include <opencv2/opencv.hpp>
 #include "rclcpp/rclcpp.hpp"
@@ -13,9 +14,10 @@ public:
   explicit PxWatchNode();
 
 private:
-  // camera
+  // camera (WATCH owns camera only when /px_wakeup==false)
   std::string device_path_;
   cv::VideoCapture cap_;
+  std::mutex cam_mtx_;
   int width_ = 320;
   int height_ = 240;
   double fps_ = 2.0;
@@ -33,15 +35,20 @@ private:
   // pub/sub
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr wakeup_pub_;
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr wakeup_sub_;
-  std::atomic<bool> external_force_wakeup_{false};
 
-  bool wakeup_state_ = false;
-  rclcpp::Time last_publish_time_;
+  // state
+  bool watch_enabled_ = true;      // true when /px_wakeup==false
+  bool wakeup_state_ = false;      // last seen /px_wakeup
+  bool published_once_ = false;
 
   // helpers
+  void onWakeupMsg(const std_msgs::msg::Bool::SharedPtr msg);
+  bool openCameraIfNeeded();
+  void closeCamera();
+  void resetMotionState();
+
   bool detectMotion(const cv::Mat& bgr);
   void publishWakeup(bool on);
   void tick();
 };
 } // namespace px_watch
-
