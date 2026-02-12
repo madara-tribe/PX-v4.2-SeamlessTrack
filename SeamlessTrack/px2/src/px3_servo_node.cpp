@@ -36,7 +36,6 @@ TelemetrixSerial::TelemetrixSerial(const std::string& port, int baudrate)
 : port_(port), baudrate_(baudrate)
 {
   open_port();
-  start_drain_thread();
 }
 
 TelemetrixSerial::~TelemetrixSerial()
@@ -78,7 +77,6 @@ void TelemetrixSerial::shutdown()
   try {
     servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
     servo_detach(static_cast<uint8_t>(SERVO_Y_PIN));
-    drain_tx();
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   } catch (...) {
     // close優先
@@ -154,24 +152,6 @@ void TelemetrixSerial::send_command(const std::vector<uint8_t>& cmd_without_len)
   write_all(pkt.data(), pkt.size());
 }
 
-void TelemetrixSerial::drain_tx()
-{
-  if (fd_ >= 0) tcdrain(fd_);
-}
-
-void TelemetrixSerial::start_drain_thread()
-{
-  draining_.store(true);
-  drain_thread_ = std::thread([this]() {
-    uint8_t buf[256];
-    while (draining_.load()) {
-      if (fd_ < 0) break;
-      (void)::read(fd_, buf, sizeof(buf)); // 受信は捨てる
-      std::this_thread::sleep_for(5ms);
-    }
-  });
-}
-
 void TelemetrixSerial::stop_drain_thread()
 {
   draining_.store(false);
@@ -181,7 +161,7 @@ void TelemetrixSerial::stop_drain_thread()
 // ======================= Px3ServoNode =======================
 
 Px3ServoNode::Px3ServoNode()
-: Node("px3_embedded")
+: Node("px3")
 {
   // px3 のパラメータ（以前と同名）
   declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
@@ -203,7 +183,7 @@ Px3ServoNode::Px3ServoNode()
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
     // attach（連打しない）
-    board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2400);
+    board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2000);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
     board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 544, 2000);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));

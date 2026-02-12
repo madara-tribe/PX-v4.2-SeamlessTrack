@@ -1,8 +1,11 @@
 #include "inference.h"
+#include "px3_servo_node.h"  
+#include "px_watch_node.h"  
 
 #define ONNX_YOLO_PATH "/weights/yolov7Tiny_640_640.onnx"
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
+#define ARK_TIME 10
 #define CALIB_YAML_PATH "/weights/calib_result.yaml"
 
 using namespace std::chrono_literals;
@@ -39,23 +42,6 @@ static bool loadCalibrationFile(const std::string& yaml_path, int runtime_w, int
   gD = D.clone();
   g_calib_loaded = true;
   return true;
-}
-
-// Fallback pixel->angle (no calibration): approximate by HFOV/VFOV pinhole model.
-static inline double yawErrFromHFOVPixels(double u_meas, double u_tgt, int w, double hfov_deg)
-{
-  const double hfov_rad = hfov_deg * M_PI / 180.0;
-  const double fx = (w * 0.5) / std::tan(hfov_rad * 0.5);
-  const double dxn = (u_tgt - u_meas) / fx;
-  return std::atan2(dxn, 1.0);
-}
-
-static inline double pitchErrFromVFOVPixels(double v_meas, double v_tgt, int h, double vfov_deg)
-{
-  const double vfov_rad = vfov_deg * M_PI / 180.0;
-  const double fy = (h * 0.5) / std::tan(vfov_rad * 0.5);
-  const double dyn = (v_tgt - v_meas) / fy;
-  return std::atan2(dyn, 1.0);
 }
 
 namespace onnx_inference
@@ -95,10 +81,6 @@ OnnxInferenceNode::OnnxInferenceNode()
   declare_parameter<double>("Xcenter_deg", 90.0);
   declare_parameter<double>("Ycenter_deg", 60.0);
 
-  // calibration fallback FOV
-  declare_parameter<double>("hfov_deg", 90.0);
-  declare_parameter<double>("vfov_deg", 60.0);
-
   device_path       = get_parameter("device_path").as_string();
 
   watch_width_      = get_parameter("watch_width").as_int();
@@ -125,9 +107,6 @@ OnnxInferenceNode::OnnxInferenceNode()
   y_min_            = get_parameter("ymin").as_double();
   Xcenter_deg       = get_parameter("Xcenter_deg").as_double();
   Ycenter_deg       = get_parameter("Ycenter_deg").as_double();
-
-  hfov_deg_         = get_parameter("hfov_deg").as_double();
-  vfov_deg_         = get_parameter("vfov_deg").as_double();
 
   // -------------------- publishers/subscribers --------------------
   {
@@ -183,8 +162,7 @@ OnnxInferenceNode::OnnxInferenceNode()
   cap_.open(device_path);
   if (!cap_.isOpened()) {
     RCLCPP_ERROR(get_logger(), "Failed to open camera device: %s", device_path.c_str());
-    rclcpp::shutdown();
-    return;
+    throw std::runtime_error("camera open failed");
   }
 
   // start in WATCH settings
@@ -197,7 +175,8 @@ OnnxInferenceNode::OnnxInferenceNode()
       "Loaded calibration: (calib %dx%d -> active %dx%d)",
       g_calib_w, g_calib_h, active_width_, active_height_);
   } else {
-    RCLCPP_WARN(get_logger(), "Calibration not loaded; fallback to HFOV/VFOV.");
+    RCLCPP_WARN(get_logger(), "Calibration not loaded.");
+    throw std::runtime_error("Calibration not loaded");
   }
 
   yolo_ = std::make_unique<YoloDetect>(pkg_path + std::string(ONNX_YOLO_PATH));
@@ -289,59 +268,53 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
       lk, std::chrono::milliseconds(timeout_ms),
       [this]{ return ack_ready_; });
 }
-
-void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box)
-{
+void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
+  /*
+  - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
+  - ke_gain : gain parameter for err_deg
+  - Kd_gain : gain parameter for d_err_deg
+  */
   const double cx = box.x + 0.5 * box.width;
   const double cy = box.y + 0.5 * box.height;
-
   target_x = thirdsX(active_width_, thirds_target_, cx);
-  const cv::Point2f p_meas(static_cast<float>(cx),       static_cast<float>(cy));
-  const cv::Point2f p_tgt (static_cast<float>(target_x), static_cast<float>(cy));
-
-  const double yaw_rad = g_calib_loaded
-    ? yawErrFromPixels(p_meas, p_tgt, gK, gD)
-    : yawErrFromHFOVPixels(cx, target_x, active_width_, hfov_deg_);
-
-  const double err_deg = yaw_rad * 180.0 / M_PI;
-  const double d_err_deg = err_deg - prev_yawerr_deg_;
-
+  const cv::Point2f p_meas((float)cx,       (float)cy);
+  const cv::Point2f p_tgt ((float)target_x, (float)cy);
+  const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
+  double err = yaw_rad;
+  double err_deg = err * 180.0 / M_PI;  
+  double d_err_deg = err_deg - prev_yawerr_deg_; 
   double delta_deg = Ke_gain * err_deg + Kd_gain * d_err_deg;
   delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
   yaw_deg_ += delta_deg;
-
-  const double servo = Xcenter_deg + yaw_deg_;
+  double servo = Xcenter_deg + yaw_deg_;
   servo_x_deg_ = std::clamp(servo, x_min_, x_max_);
-
   prev_yawerr_deg_ = err_deg;
+  RCLCPP_INFO(this->get_logger(),
+    "yaw_rad=%.3f | err_deg=%.2f | prev_err_deg_=%.2f | servo_x_deg_=%.2f",
+    yaw_rad, err_deg, prev_yawerr_deg_, servo_x_deg_);
 }
-
-void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box)
-{
+void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box){
   const double cx = box.x + 0.5 * box.width;
   const double cy = box.y + 0.5 * box.height;
+  const double target_y = active_height_ / 2.0;
 
-  const double tgt_y = active_height_ / 2.0;
-  target_y = tgt_y;
+  const cv::Point2f p_meas((float)cx,       (float)cy);
+  const cv::Point2f p_tgt ((float)cx, (float)target_y);
+  const double pitch_rad = pitchErrFromPixels(p_meas, p_tgt, gK, gD);
 
-  const cv::Point2f p_meas(static_cast<float>(cx), static_cast<float>(cy));
-  const cv::Point2f p_tgt (static_cast<float>(cx), static_cast<float>(tgt_y));
-
-  const double pitch_rad = g_calib_loaded
-    ? pitchErrFromPixels(p_meas, p_tgt, gK, gD)
-    : pitchErrFromVFOVPixels(cy, tgt_y, active_height_, vfov_deg_);
-
-  const double err_deg = pitch_rad * 180.0 / M_PI;
-  const double d_err_deg = err_deg - prev_pitch_err_deg_;
-
+  double err      = pitch_rad;
+  double err_deg  = err * 180.0 / M_PI;
+  double d_err_deg = err_deg - prev_pitch_err_deg_;
   double delta_deg = Ke_picth_gain * err_deg + Kd_pitch_gain * d_err_deg;
   delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
+
   pitch_deg_ += delta_deg;
-
-  const double servo = Ycenter_deg + pitch_deg_;
+  double servo = Ycenter_deg + pitch_deg_;
   servo_y_deg_ = std::clamp(servo, y_min_, y_max_);
-
   prev_pitch_err_deg_ = err_deg;
+  RCLCPP_INFO(this->get_logger(),
+    "pitch_rad=%.3f | err_deg=%.2f | prev_pitch_err_deg_=%.2f | servo_y_deg_=%.2f",
+    pitch_rad, err_deg, prev_pitch_err_deg_, servo_y_deg_);
 }
 
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
@@ -377,7 +350,7 @@ void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
   pub_abs_->publish(m);
 
   // do not block forever; treat ACK as flow control / health check
-  if (!wait_for_ack_ms(10)) {
+  if (!wait_for_ack_ms(ARK_TIME)) {
     RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
   }
 }
@@ -387,6 +360,13 @@ void OnnxInferenceNode::callbackInference()
   if (started_) return;
   started_ = true;
 
+  if (center_sent_) {
+    publishState(static_cast<float>(Xcenter_deg), static_cast<float>(Ycenter_deg));
+    center_sent_ = true;
+    RCLCPP_INFO(this->get_logger(),
+      "px2: initial center sent via publishState(): X=%.2f Y=%.2f",
+      Xcenter_deg, Ycenter_deg);
+  }
   RCLCPP_INFO(get_logger(), "[px2] Starting WATCH→DETECT+TRACK→COOLDOWN state machine.");
 
   int frame_id = 0;
@@ -452,8 +432,17 @@ void OnnxInferenceNode::callbackInference()
 int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
-  auto node = std::make_shared<onnx_inference::OnnxInferenceNode>();
-  rclcpp::spin(node);
+  try {
+    auto px3_node = std::make_shared<px3_embedded::Px3ServoNode>();
+    auto px2_node = std::make_shared<onnx_inference::OnnxInferenceNode>();
+
+    rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 4);
+    exec.add_node(px3_node);
+    exec.add_node(px2_node);
+    exec.spin();
+  } catch (const std::exception& e) {
+    std::cerr << "Fatal: " << e.what() << std::endl;
+  }
   rclcpp::shutdown();
   return 0;
 }
