@@ -13,9 +13,23 @@ def generate_launch_description():
     arg_px2_pkg  = DeclareLaunchArgument("px2_pkg",  default_value="px2", description="px2 package")
     arg_px2_exec = DeclareLaunchArgument("px2_exec", default_value="px2", description="px2 executable")
 
-    # -------- px2 (camera + control) arguments --------
+    # WATCH node (separate executable)
+    # NOTE: default pkg assumes px_watch_node is built in the same package; override if needed.
+    arg_watch_pkg  = DeclareLaunchArgument("watch_pkg",  default_value="px2",           description="px_watch package")
+    arg_watch_exec = DeclareLaunchArgument("watch_exec", default_value="px_watch_node", description="px_watch executable")
+
+    # -------- Shared camera argument (WATCH and px2 use same /dev/videoX with handoff) --------
     arg_camera   = DeclareLaunchArgument("camera_path", default_value="/dev/video2")
 
+    # -------- WATCH tuning (optional; defaults match px_watch_node.cpp) --------
+    arg_watch_w  = DeclareLaunchArgument("watch_width",  default_value="320")
+    arg_watch_h  = DeclareLaunchArgument("watch_height", default_value="240")
+    arg_watch_f  = DeclareLaunchArgument("watch_fps",    default_value="2.0")
+    arg_diff_th  = DeclareLaunchArgument("motion_diff_thresh",  default_value="25")
+    arg_ratio_th = DeclareLaunchArgument("motion_ratio_thresh", default_value="0.01")
+    arg_min_fr   = DeclareLaunchArgument("motion_min_frames",   default_value="2")
+
+    # -------- px2 (camera + control) arguments --------
     # ABS control only
     arg_lost     = DeclareLaunchArgument("lost_max_frames", default_value="15")
     arg_save     = DeclareLaunchArgument("save_frames",     default_value="false")
@@ -32,11 +46,11 @@ def generate_launch_description():
     arg_thirds      = DeclareLaunchArgument("thirds_target_",       default_value="center", description="left|center|right|auto")
     arg_prepro_use  = DeclareLaunchArgument("preprocess_enable",    default_value="true",   description="use preprocess")
 
-    # -------- px3(serial) args moved into px2 params (because px3 is embedded) --------
+    # -------- px3(serial) args (px3 is embedded in px2 executable; keep as-is) --------
     arg_serial   = DeclareLaunchArgument("serial_port", default_value="/dev/ttyACM0")
     arg_baudrate = DeclareLaunchArgument("baudrate",    default_value="115200")
 
-    # -------- px2 node: includes embedded px3 (servo) node inside same process --------
+    # -------- px2 node: includes embedded px3 node inside same process --------
     px2_node = Node(
         package=LaunchConfiguration("px2_pkg"),
         executable=LaunchConfiguration("px2_exec"),
@@ -57,26 +71,43 @@ def generate_launch_description():
             "Xcenter_deg": ParameterValue(LaunchConfiguration("Xcenter_deg"), value_type=float),
             "Ycenter_deg": ParameterValue(LaunchConfiguration("Ycenter_deg"), value_type=float),
 
-            # embedded px3 (moved here)
+            # embedded px3
             "serial_port": LaunchConfiguration("serial_port"),
             "baudrate":    ParameterValue(LaunchConfiguration("baudrate"), value_type=int),
+
+            # watch node
+            "device_path": LaunchConfiguration("camera_path"),
+            "watch_width":  ParameterValue(LaunchConfiguration("watch_width"),  value_type=int),
+            "watch_height": ParameterValue(LaunchConfiguration("watch_height"), value_type=int),
+            "watch_fps":    ParameterValue(LaunchConfiguration("watch_fps"),    value_type=float),
+            "motion_diff_thresh":  ParameterValue(LaunchConfiguration("motion_diff_thresh"),  value_type=int),
+            "motion_ratio_thresh": ParameterValue(LaunchConfiguration("motion_ratio_thresh"), value_type=float),
+            "motion_min_frames":   ParameterValue(LaunchConfiguration("motion_min_frames"),   value_type=int),
         }]
     )
 
     return LaunchDescription([
         color,
 
-        # arg declarations (px2 only)
+        # package/executable override
         arg_px2_pkg, arg_px2_exec,
+        arg_watch_pkg, arg_watch_exec,
 
-        # px2 args
-        arg_camera, arg_lost, arg_save, arg_thirds, arg_prepro_use,
+        # shared camera
+        arg_camera,
+
+        # watch params
+        arg_watch_w, arg_watch_h, arg_watch_f,
+        arg_diff_th, arg_ratio_th, arg_min_fr,
+
+        # px2 params
+        arg_lost, arg_save, arg_thirds, arg_prepro_use,
         arg_xmax, arg_xmin, arg_ymax, arg_ymin,
         arg_Xcenter_deg, arg_Ycenter_deg,
 
-        # embedded px3 args (now part of px2)
+        # embedded px3 params
         arg_serial, arg_baudrate,
 
-        # node
+        # nodes
         px2_node,
     ])

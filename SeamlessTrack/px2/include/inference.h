@@ -71,6 +71,7 @@ private:
   std::mutex ack_mtx_;
   std::condition_variable ack_cv_;
   bool ack_ready_ = false;
+  bool center_sent_ = true;
 
   // ===== Config / resources =====
   std::string pkg_path = PKG_PATH;
@@ -101,10 +102,6 @@ private:
 
   // COOLDOWN (no detection frames)
   int no_det_frames_ = 0;
-
-  // Fallback FOV (used only when calibration YAML is not available)
-  double hfov_deg_ = 90.0;
-  double vfov_deg_ = 60.0;
 
   // Servo state
   double  servo_x_deg_ = 90;
