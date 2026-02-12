@@ -40,9 +40,6 @@ private:
   void open_port();
   void write_all(const uint8_t* data, size_t len);
   void send_command(const std::vector<uint8_t>& cmd_without_len);
-
-  void drain_tx();
-  void start_drain_thread();
   void stop_drain_thread();
 
 private:
