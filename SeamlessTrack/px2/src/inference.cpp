@@ -108,6 +108,23 @@ OnnxInferenceNode::OnnxInferenceNode()
   Xcenter_deg       = get_parameter("Xcenter_deg").as_double();
   Ycenter_deg       = get_parameter("Ycenter_deg").as_double();
 
+  // -------------------- axis controller init (Plan 4) --------------------
+  yaw_axis_.Kp = Ke_gain;
+  yaw_axis_.Kd = Kd_gain;
+  yaw_axis_.max_step_deg = MAX_STEP;
+  yaw_axis_.center_deg = Xcenter_deg;
+  yaw_axis_.min_deg = x_min_;
+  yaw_axis_.max_deg = x_max_;
+  yaw_axis_.reset(0.0);
+
+  pitch_axis_.Kp = Ke_picth_gain;   // keep your current variable name
+  pitch_axis_.Kd = Kd_pitch_gain;
+  pitch_axis_.max_step_deg = MAX_STEP;
+  pitch_axis_.center_deg = Ycenter_deg;
+  pitch_axis_.min_deg = y_min_;
+  pitch_axis_.max_deg = y_max_;
+  pitch_axis_.reset(0.0);
+
   // -------------------- publishers/subscribers --------------------
   {
     rclcpp::QoS qos(10);
@@ -187,17 +204,7 @@ OnnxInferenceNode::OnnxInferenceNode()
 
 bool OnnxInferenceNode::applyCameraSettings(int width, int height, double fps)
 {
-  if (fps > 0.0) cap_.set(cv::CAP_PROP_FPS, fps);
-  if (width > 0) cap_.set(cv::CAP_PROP_FRAME_WIDTH, width);
-  if (height > 0) cap_.set(cv::CAP_PROP_FRAME_HEIGHT, height);
-
-  const int rw = static_cast<int>(cap_.get(cv::CAP_PROP_FRAME_WIDTH));
-  const int rh = static_cast<int>(cap_.get(cv::CAP_PROP_FRAME_HEIGHT));
-  const double rfps = cap_.get(cv::CAP_PROP_FPS);
-
-  RCLCPP_INFO(get_logger(), "Camera settings: %dx%d @ %.2f (requested %dx%d @ %.2f)",
-              rw, rh, rfps, width, height, fps);
-  return true;
+  return applyCameraSettingsToCap(cap_, get_logger(), width, height, fps);
 }
 
 bool OnnxInferenceNode::detectMotionByFrameDiff(const cv::Mat& frame_bgr)
@@ -254,6 +261,9 @@ void OnnxInferenceNode::enterDetectTrackMode()
 {
   mode_ = Mode::DETECT_TRACK;
   no_det_frames_ = 0;
+  
+  yaw_axis_.reset(0.0);
+  pitch_axis_.reset(0.0);
 
   applyCameraSettings(active_width_, active_height_, active_fps_);
   publishWakeup(true);
@@ -268,53 +278,41 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
       lk, std::chrono::milliseconds(timeout_ms),
       [this]{ return ack_ready_; });
 }
+
 void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
   /*
   - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
   - ke_gain : gain parameter for err_deg
   - Kd_gain : gain parameter for d_err_deg
   */
-  const double cx = box.x + 0.5 * box.width;
-  const double cy = box.y + 0.5 * box.height;
-  target_x = thirdsX(active_width_, thirds_target_, cx);
-  const cv::Point2f p_meas((float)cx,       (float)cy);
-  const cv::Point2f p_tgt ((float)target_x, (float)cy);
+  const cv::Point2f p_meas = bboxCenter(box);
+
+  target_x = thirdsX(active_width_, thirds_target_, p_meas.x);
+  const cv::Point2f p_tgt((float)target_x, p_meas.y);
+
   const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
-  double err = yaw_rad;
-  double err_deg = err * 180.0 / M_PI;  
-  double d_err_deg = err_deg - prev_yawerr_deg_; 
-  double delta_deg = Ke_gain * err_deg + Kd_gain * d_err_deg;
-  delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
-  yaw_deg_ += delta_deg;
-  double servo = Xcenter_deg + yaw_deg_;
-  servo_x_deg_ = std::clamp(servo, x_min_, x_max_);
-  prev_yawerr_deg_ = err_deg;
-  RCLCPP_INFO(this->get_logger(),
-    "yaw_rad=%.3f | err_deg=%.2f | prev_err_deg_=%.2f | servo_x_deg_=%.2f",
-    yaw_rad, err_deg, prev_yawerr_deg_, servo_x_deg_);
+  servo_x_deg_ = yaw_axis_.updateFromErrorRad(yaw_rad);
+
+  RCLCPP_INFO(get_logger(),
+    "yaw_rad=%.3f | err_deg=%.2f | servo_x_deg_=%.2f",
+    yaw_rad, yaw_axis_.prev_err_deg, servo_x_deg_);
 }
-void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box){
-  const double cx = box.x + 0.5 * box.width;
-  const double cy = box.y + 0.5 * box.height;
-  const double target_y = active_height_ / 2.0;
 
-  const cv::Point2f p_meas((float)cx,       (float)cy);
-  const cv::Point2f p_tgt ((float)cx, (float)target_y);
+void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box)
+{
+  const cv::Point2f p_meas = bboxCenter(box);
+
+  const double target_y_local = active_height_ * 0.5;
+  target_y = target_y_local;
+
+  const cv::Point2f p_tgt(p_meas.x, (float)target_y_local);
+
   const double pitch_rad = pitchErrFromPixels(p_meas, p_tgt, gK, gD);
+  servo_y_deg_ = pitch_axis_.updateFromErrorRad(pitch_rad);
 
-  double err      = pitch_rad;
-  double err_deg  = err * 180.0 / M_PI;
-  double d_err_deg = err_deg - prev_pitch_err_deg_;
-  double delta_deg = Ke_picth_gain * err_deg + Kd_pitch_gain * d_err_deg;
-  delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
-
-  pitch_deg_ += delta_deg;
-  double servo = Ycenter_deg + pitch_deg_;
-  servo_y_deg_ = std::clamp(servo, y_min_, y_max_);
-  prev_pitch_err_deg_ = err_deg;
-  RCLCPP_INFO(this->get_logger(),
-    "pitch_rad=%.3f | err_deg=%.2f | prev_pitch_err_deg_=%.2f | servo_y_deg_=%.2f",
-    pitch_rad, err_deg, prev_pitch_err_deg_, servo_y_deg_);
+  RCLCPP_INFO(get_logger(),
+    "pitch_rad=%.3f | err_deg=%.2f | servo_y_deg_=%.2f",
+    pitch_rad, pitch_axis_.prev_err_deg, servo_y_deg_);
 }
 
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
@@ -360,7 +358,7 @@ void OnnxInferenceNode::callbackInference()
   if (started_) return;
   started_ = true;
 
-  if (center_sent_) {
+  if (!center_sent_) {
     publishState(static_cast<float>(Xcenter_deg), static_cast<float>(Ycenter_deg));
     center_sent_ = true;
     RCLCPP_INFO(this->get_logger(),

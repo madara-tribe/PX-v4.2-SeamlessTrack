@@ -17,12 +17,11 @@
 #include "std_msgs/msg/bool.hpp"
 #include "custom_msgs/msg/abs_result.hpp"
 
-// Root of your package on disk. Adjust if different.
 #define PKG_PATH "/ros2_ws/work/src/px2/"
 
 #include "yolo_inference.h"
-#include "composition_tool.h"
-#include "utils.h"
+#include "composition_control_tool.h"
+#include "common.h"
 
 // Compute yaw error [rad] from two image points using calibration
 static inline double yawErrFromPixels(const cv::Point2f& pt_meas,
@@ -71,7 +70,7 @@ private:
   std::mutex ack_mtx_;
   std::condition_variable ack_cv_;
   bool ack_ready_ = false;
-  bool center_sent_ = true;
+  bool center_sent_ = false;
 
   // ===== Config / resources =====
   std::string pkg_path = PKG_PATH;
@@ -113,6 +112,10 @@ private:
   double x_max_ = 90.0;
   double x_min_ = 20.0;
 
+  // Axis PD controllers (Plan 4)
+  AxisPdController yaw_axis_;
+  AxisPdController pitch_axis_;
+  
   // ===== Control params =====
   int    lost_max_frames_ = 15;
   bool   save_frames_ = false;
@@ -122,10 +125,6 @@ private:
   double target_y = -1;
 
   // yaw pitch deg
-  double yaw_deg_ = 0.0;
-  double prev_yawerr_deg_ = 0.0;
-  double pitch_deg_ = 0.0;
-  double prev_pitch_err_deg_ = 0.0;
   const double MAX_STEP = 5.0;
   double Ke_gain = 0.6;
   double Kd_gain = 0.6;
