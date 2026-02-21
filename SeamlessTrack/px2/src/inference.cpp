@@ -10,40 +10,6 @@
 
 using namespace std::chrono_literals;
 
-// ========================= Calibration state (file-scope) ======================
-static cv::Mat gK, gD;
-static bool g_calib_loaded = false;
-static int  g_calib_w = 0, g_calib_h = 0;
-
-static bool loadCalibrationFile(const std::string& yaml_path, int runtime_w, int runtime_h)
-{
-  cv::FileStorage fs(yaml_path, cv::FileStorage::READ);
-  if (!fs.isOpened()) return false;
-
-  cv::Mat K, D;
-  fs["camera_matrix"] >> K;
-  fs["dist_coeffs"]   >> D;
-  fs["image_width"]   >> g_calib_w;
-  fs["image_height"]  >> g_calib_h;
-  fs.release();
-
-  if (K.empty() || D.empty() || g_calib_w <= 0 || g_calib_h <= 0) return false;
-
-  // scale intrinsics to runtime size
-  const double sx = double(runtime_w) / double(g_calib_w);
-  const double sy = double(runtime_h) / double(g_calib_h);
-  cv::Mat Ks = K.clone();
-  Ks.at<double>(0,0) *= sx;   // fx
-  Ks.at<double>(1,1) *= sy;   // fy
-  Ks.at<double>(0,2) *= sx;   // cx
-  Ks.at<double>(1,2) *= sy;   // cy
-
-  gK = Ks;
-  gD = D.clone();
-  g_calib_loaded = true;
-  return true;
-}
-
 namespace onnx_inference
 {
 
@@ -98,7 +64,7 @@ OnnxInferenceNode::OnnxInferenceNode()
   lost_max_frames_  = get_parameter("lost_max_frames").as_int();
 
   save_frames_      = get_parameter("save_frames").as_bool();
-  thirds_target_    = parseThirdsTarget(get_parameter("thirds_target_").as_string());
+  thirds_target_    = vision::thirds::parseThirdsTarget(get_parameter("thirds_target_").as_string());
   preproc_enable_   = get_parameter("preprocess_enable").as_bool();
 
   x_max_            = get_parameter("xmax").as_double();
@@ -187,10 +153,10 @@ OnnxInferenceNode::OnnxInferenceNode()
   mode_ = Mode::WATCH;
 
   // -------------------- calibration + model --------------------
-  if (loadCalibrationFile(pkg_path + CALIB_YAML_PATH, active_width_, active_height_)) {
+  if (vision::loadCalibrationFile(pkg_path + CALIB_YAML_PATH, active_width_, active_height_, calib_)) {
     RCLCPP_INFO(get_logger(),
       "Loaded calibration: (calib %dx%d -> active %dx%d)",
-      g_calib_w, g_calib_h, active_width_, active_height_);
+      calib_.calib_w, calib_.calib_h, active_width_, active_height_);
   } else {
     RCLCPP_WARN(get_logger(), "Calibration not loaded.");
     throw std::runtime_error("Calibration not loaded");
@@ -204,7 +170,7 @@ OnnxInferenceNode::OnnxInferenceNode()
 
 bool OnnxInferenceNode::applyCameraSettings(int width, int height, double fps)
 {
-  return applyCameraSettingsToCap(cap_, get_logger(), width, height, fps);
+  return vision::capture::applyCameraSettingsToCap(cap_, get_logger(), width, height, fps);
 }
 
 bool OnnxInferenceNode::detectMotionByFrameDiff(const cv::Mat& frame_bgr)
@@ -285,12 +251,11 @@ void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
   - ke_gain : gain parameter for err_deg
   - Kd_gain : gain parameter for d_err_deg
   */
-  const cv::Point2f p_meas = bboxCenter(box);
-
+  const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
   target_x = thirdsX(active_width_, thirds_target_, p_meas.x);
   const cv::Point2f p_tgt((float)target_x, p_meas.y);
 
-  const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
+  const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
   servo_x_deg_ = yaw_axis_.updateFromErrorRad(yaw_rad);
 
   RCLCPP_INFO(get_logger(),
@@ -300,14 +265,13 @@ void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
 
 void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box)
 {
-  const cv::Point2f p_meas = bboxCenter(box);
-
+  const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
   const double target_y_local = active_height_ * 0.5;
   target_y = target_y_local;
 
   const cv::Point2f p_tgt(p_meas.x, (float)target_y_local);
 
-  const double pitch_rad = pitchErrFromPixels(p_meas, p_tgt, gK, gD);
+  const double pitch_rad = pitchErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
   servo_y_deg_ = pitch_axis_.updateFromErrorRad(pitch_rad);
 
   RCLCPP_INFO(get_logger(),
@@ -397,7 +361,7 @@ void OnnxInferenceNode::callbackInference()
 
     // ===== DETECT+TRACK =====
     if (preproc_enable_) {
-      applyGlobalPreproc(frame, gamma_all, clahe_all, sharp_all, frame);
+      vision::preproc::applyGlobalPreproc(frame, gamma_all, clahe_all, sharp_all, frame);
     }
 
     const cv::Size imsz = frame.size();
@@ -405,7 +369,7 @@ void OnnxInferenceNode::callbackInference()
     std::vector<Ort::Value> outputTensors = yolo_->RunInference(inputImage);
     std::vector<Result> results = yolo_->postprocess(imsz, outputTensors);
 
-    cv::Rect2d box = findBiggestBBox(results);
+    cv::Rect2d box = vision::bbox::findBiggestBBox(results);
 
     if (box.area() >= 1.0) {
       no_det_frames_ = 0;

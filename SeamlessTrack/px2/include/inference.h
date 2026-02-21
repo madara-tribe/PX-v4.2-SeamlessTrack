@@ -20,8 +20,12 @@
 #define PKG_PATH "/ros2_ws/work/src/px2/"
 
 #include "yolo_inference.h"
-#include "composition_control_tool.h"
-#include "common.h"
+#include "vision/camera_calibration.hpp"
+#include "vision/thirds_target.hpp"
+#include "control/axis_pd_controller.hpp"
+#include "vision/bbox_geometry.hpp"
+#include "vision/capture_settings.hpp"
+#include "vision/preprocess_global.hpp"
 
 // Compute yaw error [rad] from two image points using calibration
 static inline double yawErrFromPixels(const cv::Point2f& pt_meas,
@@ -113,13 +117,14 @@ private:
   double x_min_ = 20.0;
 
   // Axis PD controllers (Plan 4)
-  AxisPdController yaw_axis_;
-  AxisPdController pitch_axis_;
-  
+  control::AxisPdController yaw_axis_;
+  control::AxisPdController pitch_axis_;
+  vision::CameraCalib calib_;
+
   // ===== Control params =====
   int    lost_max_frames_ = 15;
   bool   save_frames_ = false;
-  ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
+  vision::thirds::ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
   bool preproc_enable_{false};
   double target_x = -1;
   double target_y = -1;
