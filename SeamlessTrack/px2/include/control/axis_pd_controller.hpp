@@ -1,8 +1,10 @@
 #pragma once
 
-#include <algorithm>   // std::clamp
-#include <cmath>       // std::abs, std::round (and M_PI on some platforms)
+#include <algorithm>
+#include <cmath>
+#include <vector>
 #include <opencv2/core.hpp>
+#include <opencv2/calib3d.hpp>
 
 namespace control {
 
@@ -43,5 +45,25 @@ struct AxisPdController
     return std::clamp(servo, min_deg, max_deg);
   }
 };
+
+static inline double yawErrFromPixels(const cv::Point2f& pt_meas,
+                                      const cv::Point2f& pt_tgt,
+                                      const cv::Mat& K, const cv::Mat& D)
+{
+  std::vector<cv::Point2f> src{pt_meas, pt_tgt}, und;
+  cv::undistortPoints(src, und, K, D, cv::noArray(), cv::noArray());
+  const float dx = und[1].x - und[0].x; // target - meas
+  return std::atan2(dx, 1.0);
+}
+
+static inline double pitchErrFromPixels(const cv::Point2f& pt_meas,
+                                        const cv::Point2f& pt_tgt,
+                                        const cv::Mat& K, const cv::Mat& D)
+{
+  std::vector<cv::Point2f> src{pt_meas, pt_tgt}, und;
+  cv::undistortPoints(src, und, K, D, cv::noArray(), cv::noArray());
+  const float dy = und[1].y - und[0].y; // target - meas
+  return std::atan2(dy, 1.0);
+}
 
 } // namespace control

@@ -255,7 +255,7 @@ void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
   target_x = vision::thirds::thirdsX(active_width_, thirds_target_, p_meas.x);
   const cv::Point2f p_tgt((float)target_x, p_meas.y);
 
-  const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
+  const double yaw_rad = control::yawErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
   servo_x_deg_ = yaw_axis_.updateFromErrorRad(yaw_rad);
 
   RCLCPP_INFO(get_logger(),
@@ -271,7 +271,7 @@ void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box)
 
   const cv::Point2f p_tgt(p_meas.x, (float)target_y_local);
 
-  const double pitch_rad = pitchErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
+  const double pitch_rad = control::pitchErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
   servo_y_deg_ = pitch_axis_.updateFromErrorRad(pitch_rad);
 
   RCLCPP_INFO(get_logger(),
