@@ -252,7 +252,7 @@ void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
   - Kd_gain : gain parameter for d_err_deg
   */
   const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
-  target_x = thirdsX(active_width_, thirds_target_, p_meas.x);
+  target_x = vision::thirds::thirdsX(active_width_, thirds_target_, p_meas.x);
   const cv::Point2f p_tgt((float)target_x, p_meas.y);
 
   const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
@@ -288,7 +288,7 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
   if (roi_img.area() < 1.0) return; // avoid disk spam
 
   cv::Mat vis = frame.clone();
-  drawThirdsOverlayXY(vis,
+  vision::thirds::drawThirdsOverlayXY(vis,
                       (target_x >= 0 ? static_cast<int>(std::lround(target_x)) : -1),
                       (target_y >= 0 ? static_cast<int>(std::lround(target_y)) : -1),
                       /*grid*/ {0,255,255}, /*x_color*/ {0,0,255}, /*y_color*/ {255,0,255});

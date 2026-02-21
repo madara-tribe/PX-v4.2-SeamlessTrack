@@ -124,7 +124,7 @@ private:
   // ===== Control params =====
   int    lost_max_frames_ = 15;
   bool   save_frames_ = false;
-  vision::thirds::ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
+  vision::thirds::ThirdsTarget thirds_target_ = vision::thirds::ThirdsTarget::CENTER;
   bool preproc_enable_{false};
   double target_x = -1;
   double target_y = -1;
