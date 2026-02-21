@@ -25,7 +25,7 @@
 #include "control/axis_pd_controller.hpp"
 #include "vision/bbox_geometry.hpp"
 #include "vision/capture_settings.hpp"
-#include "vision/preprocess_global.hpp"
+//#include "vision/preprocess_global.hpp"
 
 // Compute yaw error [rad] from two image points using calibration
 static inline double yawErrFromPixels(const cv::Point2f& pt_meas,

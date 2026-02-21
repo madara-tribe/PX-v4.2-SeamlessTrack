@@ -360,9 +360,9 @@ void OnnxInferenceNode::callbackInference()
     }
 
     // ===== DETECT+TRACK =====
-    if (preproc_enable_) {
-      vision::preproc::applyGlobalPreproc(frame, gamma_all, clahe_all, sharp_all, frame);
-    }
+    //if (preproc_enable_) {
+    //  vision::preproc::applyGlobalPreproc(frame, gamma_all, clahe_all, sharp_all, frame);
+    //}
 
     const cv::Size imsz = frame.size();
     cv::Mat inputImage = yolo_->preprocess(frame, YOLO_INPUT_H, YOLO_INPUT_W);
