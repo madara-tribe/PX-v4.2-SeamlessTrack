@@ -1,0 +1,17 @@
+according to your instruction like below, modify the necessary code.
+also follow below rule.
+
+## rule
+1. never rewrite or modify unrelated parts.
+2. rewrite only related parts
+3. tell me where you modified
+
+## your instruction1
+15. RCLCPP_INFO の過剰使用
+cpp// 毎フレーム呼ばれる関数内でINFOログ（パフォーマンス低下）
+RCLCPP_INFO(get_logger(), "yaw_rad=%.3f | ...", ...);  // ComputeYawDeg内
+改善案: RCLCPP_DEBUG に変更し、必要時だけ有効化する。
+16. saveThirdsOverlayIfNeeded 内でのパス構築
+cpp// 毎回文字列を動的に構築している
+const std::string out = pkg_path + "data/" + name_prefix + std::to_string(frame_id) + ".png";
+std::filesystem::path を使えばより安全で可読性が上がります。

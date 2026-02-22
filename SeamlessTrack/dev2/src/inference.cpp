@@ -8,6 +8,7 @@
 #include <cmath>
 #include <iostream>
 #include <string>
+#include <filesystem>
 
 #define ONNX_YOLO_PATH "/weights/yolov7Tiny_640_640.onnx"
 #define YOLO_INPUT_H 640
@@ -267,7 +268,7 @@ void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
   const double yaw_rad = control::yawErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
   servo_x_deg_ = yaw_axis_.updateFromErrorRad(yaw_rad);
 
-  RCLCPP_INFO(get_logger(),
+  RCLCPP_DEBUG(get_logger(),
     "yaw_rad=%.3f | err_deg=%.2f | servo_x_deg_=%.2f",
     yaw_rad, yaw_axis_.prev_err_deg, servo_x_deg_);
 }
@@ -283,7 +284,7 @@ void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box)
   const double pitch_rad = control::pitchErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
   servo_y_deg_ = pitch_axis_.updateFromErrorRad(pitch_rad);
 
-  RCLCPP_INFO(get_logger(),
+  RCLCPP_DEBUG(get_logger(),
     "pitch_rad=%.3f | err_deg=%.2f | servo_y_deg_=%.2f",
     pitch_rad, pitch_axis_.prev_err_deg, servo_y_deg_);
 }
@@ -303,8 +304,9 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                       /*grid*/ {0,255,255}, /*x_color*/ {0,0,255}, /*y_color*/ {255,0,255});
   cv::rectangle(vis, roi_img, {0,255,0}, 2);
 
-  const std::string out = pkg_path + "data/" + name_prefix + std::to_string(frame_id) + ".png";
-  cv::imwrite(out, vis);
+  const std::filesystem::path out =
+  std::filesystem::path(pkg_path) / "data" / (name_prefix + std::to_string(frame_id) + ".png");
+  cv::imwrite(out.string(), vis);
 }
 
 void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
