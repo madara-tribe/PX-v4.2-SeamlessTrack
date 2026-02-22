@@ -74,21 +74,23 @@ OnnxInferenceNode::OnnxInferenceNode()
   Xcenter_deg       = get_parameter("Xcenter_deg").as_double();
   Ycenter_deg       = get_parameter("Ycenter_deg").as_double();
 
-  // -------------------- axis controller init (Plan 4) --------------------
-  yaw_axis_.Kp = Ke_gain;
-  yaw_axis_.Kd = Kd_gain;
+  // -------------------- axis controller init --------------------
+  yaw_axis_.Kp           = Ke_gain;
+  yaw_axis_.Kd           = Kd_gain;
   yaw_axis_.max_step_deg = MAX_STEP;
-  yaw_axis_.center_deg = Xcenter_deg;
-  yaw_axis_.min_deg = x_min_;
-  yaw_axis_.max_deg = x_max_;
+  yaw_axis_.center_deg   = Xcenter_deg;
+  yaw_axis_.min_deg      = x_min_;
+  yaw_axis_.max_deg      = x_max_;
+  yaw_axis_.validate("yaw_axis");   // ← パラメータ検証
   yaw_axis_.reset(0.0);
 
-  pitch_axis_.Kp = Ke_picth_gain;   // keep your current variable name
-  pitch_axis_.Kd = Kd_pitch_gain;
+  pitch_axis_.Kp           = Ke_picth_gain;
+  pitch_axis_.Kd           = Kd_pitch_gain;
   pitch_axis_.max_step_deg = MAX_STEP;
-  pitch_axis_.center_deg = Ycenter_deg;
-  pitch_axis_.min_deg = y_min_;
-  pitch_axis_.max_deg = y_max_;
+  pitch_axis_.center_deg   = Ycenter_deg;
+  pitch_axis_.min_deg      = y_min_;
+  pitch_axis_.max_deg      = y_max_;
+  pitch_axis_.validate("pitch_axis");  // ← パラメータ検証
   pitch_axis_.reset(0.0);
 
   // -------------------- publishers/subscribers --------------------
