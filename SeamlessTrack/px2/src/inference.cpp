@@ -38,7 +38,7 @@ OnnxInferenceNode::OnnxInferenceNode()
 
   // misc
   declare_parameter<bool>("save_frames", false);
-  declare_parameter<std::string>("thirds_target_", "center");
+  declare_parameter<std::string>("thirds_target", "center");
   declare_parameter<bool>("preprocess_enable", true);
   declare_parameter<double>("xmax", 180.0);
   declare_parameter<double>("xmin", 0.0);
@@ -64,7 +64,7 @@ OnnxInferenceNode::OnnxInferenceNode()
   lost_max_frames_  = get_parameter("lost_max_frames").as_int();
 
   save_frames_      = get_parameter("save_frames").as_bool();
-  thirds_target_    = vision::thirds::parseThirdsTarget(get_parameter("thirds_target_").as_string());
+  thirds_target_ = vision::thirds::parseThirdsTarget(get_parameter("thirds_target").as_string());
   preproc_enable_   = get_parameter("preprocess_enable").as_bool();
 
   x_max_            = get_parameter("xmax").as_double();
