@@ -43,7 +43,7 @@ def generate_launch_description():
     arg_Ycenter_deg = DeclareLaunchArgument("Ycenter_deg", default_value="20.0", description="Y center used in px2 logic (deg)")
 
     # Tracker controls
-    arg_thirds      = DeclareLaunchArgument("thirds_target_",       default_value="center", description="left|center|right|auto")
+    arg_thirds      = DeclareLaunchArgument("thirds_target",       default_value="center", description="left|center|right|auto")
     arg_prepro_use  = DeclareLaunchArgument("preprocess_enable",    default_value="true",   description="use preprocess")
 
     # -------- px3(serial) args (px3 is embedded in px2 executable; keep as-is) --------
@@ -62,7 +62,7 @@ def generate_launch_description():
             "device_path":     LaunchConfiguration("camera_path"),
             "lost_max_frames": ParameterValue(LaunchConfiguration("lost_max_frames"), value_type=int),
             "save_frames":     ParameterValue(LaunchConfiguration("save_frames"),     value_type=bool),
-            "thirds_target_":  LaunchConfiguration("thirds_target_"),
+            "thirds_target":  LaunchConfiguration("thirds_target"),
             "preprocess_enable": ParameterValue(LaunchConfiguration("preprocess_enable"), value_type=bool),
             "xmax": ParameterValue(LaunchConfiguration("xmax"), value_type=float),
             "xmin": ParameterValue(LaunchConfiguration("xmin"), value_type=float),
