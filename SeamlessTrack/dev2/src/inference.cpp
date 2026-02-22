@@ -2,6 +2,13 @@
 #include "px3_servo_node.h"  
 #include "px_watch_node.h"  
 
+// Headers used in this .cpp but no longer in inference.h
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <string>
+
 #define ONNX_YOLO_PATH "/weights/yolov7Tiny_640_640.onnx"
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
