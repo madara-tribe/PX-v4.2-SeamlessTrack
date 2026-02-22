@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <vector>
 #include <thread>
+#include <iostream>
 
 #include <opencv2/opencv.hpp>
 #include "rclcpp/rclcpp.hpp"

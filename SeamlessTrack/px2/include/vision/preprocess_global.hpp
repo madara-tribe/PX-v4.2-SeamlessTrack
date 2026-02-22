@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cmath>
+#include <stdexcept> 
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -17,7 +18,8 @@ inline void applyGlobalPreproc(const cv::Mat& src_bgr,
                                double gamma, bool use_clahe, double sharp_amount,
                                cv::Mat& dst_bgr)
 {
-  CV_Assert(!src_bgr.empty() && src_bgr.type() == CV_8UC3);
+  if (src_bgr.empty() || src_bgr.type() != CV_8UC3)
+    throw std::invalid_argument("applyGlobalPreproc: invalid input image");
 
   dst_bgr = src_bgr.clone();
 
