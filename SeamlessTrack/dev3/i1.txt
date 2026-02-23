@@ -33,3 +33,29 @@ std::this_thread::sleep_for(period - dt);
 cppstatic constexpr double kMinBoxArea      = 1.0;
 static constexpr double kTargetYRatio    = 0.5;
 static constexpr int    kAckTimeoutMs    = 10;   // ARK_TIME の代替
+
+## instruction 4
+1. callbackInference() のブロッキングループ問題
+inference.cpp の最重要問題です。ROS2のタイマーコールバック内で無限whileループを回しており、Executorのスレッドを占有してしまいます。
+cpp// 現状（悪い）
+void OnnxInferenceNode::callbackInference()
+{
+  if (started_) return;
+  started_ = true;
+  while (rclcpp::ok() && cap_.read(frame)) { ... }  // スレッドを永久に占有
+}
+改善案: ループを専用スレッドに切り出す。
+cpp// 改善後
+void OnnxInferenceNode::callbackInference()
+{
+  if (started_) return;
+  started_ = true;
+  pipeline_thread_ = std::thread(&OnnxInferenceNode::runPipelineLoop, this);
+}
+
+void OnnxInferenceNode::runPipelineLoop()
+{
+  cv::Mat frame;
+  while (rclcpp::ok() && cap_.read(frame)) { ... }
+}
+// デストラクタでjoin()する

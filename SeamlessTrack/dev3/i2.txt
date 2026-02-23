@@ -16,13 +16,66 @@ watch_width_ = declare_parameter<int>("watch_width", 320);
 現状修正案ComputeYawDegcomputeYawDeg (小文字始まりに統一)ComputePicthDegcomputePitchDeg (Picth→Pitch)Ke_gain, Ke_picth_gainkp_yaw_, kp_pitch_Kd_gain, Kd_pitch_gainkd_yaw_, kd_pitch_Xcenter_deg, Ycenter_degx_center_deg_, y_center_deg_ARK_TIME (ACKのはず)kAckTimeoutMsthirds_target_ (パラメータ名に末尾_)thirds_target
 
 ## instruction 3
-3. マジックナンバーが散在している
-inference.cpp / inference.h 両方に数値リテラルが直接書かれています。
-cpp// 悪い例
-if (box.area() >= 1.0) { ... }
-const double target_y_local = active_height_ * 0.5;
-std::this_thread::sleep_for(period - dt);
-改善案: inference.h に constexpr でまとめる。
-cppstatic constexpr double kMinBoxArea      = 1.0;
-static constexpr double kTargetYRatio    = 0.5;
-static constexpr int    kAckTimeoutMs    = 10;   // ARK_TIME の代替
+変更箇所は2ファイル、計5箇所です。
+inference.h — 1箇所（118〜120行目に追加）
+cpp// 変更前
+const double MAX_STEP = 5.0;
+
+// 変更後
+static constexpr double kMinBoxArea   = 1.0;   // minimum valid detection area (px^2)
+static constexpr double kTargetYRatio = 0.5;   // vertical target position ratio (center)
+static constexpr int    kAckTimeoutMs = 10;     // px3 ACK wait timeout [ms]
+const double MAX_STEP = 5.0;
+kAckTimeoutMs は .cpp の独立した constexpr からクラスのメンバ constexpr に昇格し、.h で一元管理されます。
+
+inference.cpp — 4箇所
+15行目: kAckTimeoutMs の .cpp 側定義を削除（.h に移動したため）
+cpp// 削除
+constexpr int kAckTimeoutMs = 10;
+253行目: 0.5 → kTargetYRatio
+cppconst double target_y_local = active_height_ * kTargetYRatio;
+272行目: 1.0 → kMinBoxArea（saveThirdsOverlayIfNeeded 内）
+cppif (roi_img.area() < kMinBoxArea) return;
+359行目: 1.0 → kMinBoxArea（callbackInference 内）
+cppif (box.area() >= kMinBoxArea) {
+
+## instruction4
+inference.h — 3箇所
+38〜45行目: デストラクタに join() を実装
+cpp// 変更前
+explicit OnnxInferenceNode();
+
+// 変更後
+explicit OnnxInferenceNode();
+~OnnxInferenceNode()
+{
+  if (pipeline_thread_.joinable()) pipeline_thread_.join();
+}
+77行目: pipeline_thread_ メンバを追加
+cppstd::thread pipeline_thread_;  // dedicated pipeline thread (item 1)
+133〜134行目: メソッド宣言に runPipelineLoop を追加
+cppvoid callbackInference();   // timer cb: fires once, spawns pipeline_thread_
+void runPipelineLoop();     // blocking loop running in pipeline_thread_
+
+inference.cpp — 1箇所（305〜383行目）
+callbackInference を2つの関数に分割しました。
+cpp// 変更前: タイマーコールバック内で無限ループ（Executorを永久占有）
+void OnnxInferenceNode::callbackInference() {
+  if (started_) return;
+  started_ = true;
+  ...
+  while (rclcpp::ok() && cap_.read(frame)) { ... }  // ← スレッド占有
+}
+
+// 変更後: ループを専用スレッドに切り出し
+void OnnxInferenceNode::callbackInference() {
+  if (started_) return;
+  started_ = true;
+  ...センター位置送信...
+  pipeline_thread_ = std::thread(&OnnxInferenceNode::runPipelineLoop, this);
+  // すぐリターン → Executorスレッドを解放
+}
+
+void OnnxInferenceNode::runPipelineLoop() {
+  // while ループ本体（専用スレッドで動作）
+}

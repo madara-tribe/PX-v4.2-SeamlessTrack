@@ -39,6 +39,10 @@ class OnnxInferenceNode : public rclcpp::Node
 {
 public:
   explicit OnnxInferenceNode();
+  ~OnnxInferenceNode()
+  {
+    if (pipeline_thread_.joinable()) pipeline_thread_.join();
+  }
 
 private:
   enum class Mode { WATCH, DETECT_TRACK };
@@ -70,6 +74,7 @@ private:
   // ===== Flow / state =====
   std::atomic<bool> px3_ready_{false};
   bool started_ = false;
+  std::thread pipeline_thread_;  // dedicated pipeline thread (item 1)
   Mode mode_{Mode::WATCH};
 
   // Camera settings
@@ -125,7 +130,8 @@ private:
   double kd_pitch_ = 0.6;
 
   // ===== Main pipeline =====
-  void callbackInference();
+  void callbackInference();   // timer cb: fires once, spawns pipeline_thread_
+  void runPipelineLoop();     // blocking loop running in pipeline_thread_
 
   // helpers
   bool applyCameraSettings(int width, int height, double fps);

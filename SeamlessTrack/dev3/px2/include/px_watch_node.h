@@ -15,7 +15,7 @@ public:
 
 private:
   // camera (WATCH owns camera only when /px_wakeup==false)
-  std::string device_path_;
+  std::string device_path;
   cv::VideoCapture cap_;
   std::mutex cam_mtx_;
   int width_ = 320;

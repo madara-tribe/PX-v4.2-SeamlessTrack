@@ -230,11 +230,7 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
 }
 
 void OnnxInferenceNode::computeYawDeg(const cv::Rect2d& box){
-  /*
-  - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
-  - ke_gain : gain parameter for err_deg
-  - Kd_gain : gain parameter for d_err_deg
-  */
+  
   const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
   target_x = vision::thirds::thirdsX(active_width_, thirds_target_, p_meas.x);
   const cv::Point2f p_tgt((float)target_x, p_meas.y);
@@ -314,6 +310,14 @@ void OnnxInferenceNode::callbackInference()
       "px2: initial center sent via publishState(): X=%.2f Y=%.2f",
       x_center_deg_, y_center_deg_);
   }
+
+  // Spawn dedicated thread so the executor thread is not blocked
+  pipeline_thread_ = std::thread(&OnnxInferenceNode::runPipelineLoop, this);
+}
+
+
+void OnnxInferenceNode::runPipelineLoop()
+{
   RCLCPP_INFO(get_logger(), "[px2] Starting WATCH→DETECT+TRACK→COOLDOWN state machine.");
 
   int frame_id = 0;
