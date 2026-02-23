@@ -12,7 +12,6 @@
 
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
-constexpr int kAckTimeoutMs = 10;
 #define ONNX_YOLO_PATH  "weights/yolov7Tiny_640_640.onnx"
 #define CALIB_YAML_PATH "weights/calib_result.yaml"
 
@@ -251,7 +250,7 @@ void OnnxInferenceNode::computeYawDeg(const cv::Rect2d& box){
 void OnnxInferenceNode::computePitchDeg(const cv::Rect2d& box)
 {
   const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
-  const double target_y_local = active_height_ * 0.5;
+  const double target_y_local = active_height_ * kTargetYRatio;
   target_y = target_y_local;
 
   const cv::Point2f p_tgt(p_meas.x, (float)target_y_local);
@@ -270,7 +269,7 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                                   const std::string& name_prefix)
 {
   if (!save_frames_) return;
-  if (roi_img.area() < 1.0) return; // avoid disk spam
+  if (roi_img.area() < kMinBoxArea) return; // avoid disk spam
 
   cv::Mat vis = frame.clone();
   vision::thirds::drawThirdsOverlayXY(vis,
@@ -357,7 +356,7 @@ void OnnxInferenceNode::callbackInference()
 
     cv::Rect2d box = vision::bbox::findBiggestBBox(results);
 
-    if (box.area() >= 1.0) {
+    if (box.area() >= kMinBoxArea) {
       no_det_frames_ = 0;
       
       computeYawDeg(box);

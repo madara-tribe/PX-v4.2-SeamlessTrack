@@ -115,6 +115,9 @@ private:
   double target_y = -1;
 
   // yaw pitch deg
+  static constexpr double kMinBoxArea   = 1.0;   // minimum valid detection area (px^2)
+  static constexpr double kTargetYRatio = 0.5;   // vertical target position ratio (center)
+  static constexpr int    kAckTimeoutMs = 10;     // px3 ACK wait timeout [ms]
   const double MAX_STEP = 5.0;
   double kp_yaw_   = 0.6;
   double kd_yaw_   = 0.6;
