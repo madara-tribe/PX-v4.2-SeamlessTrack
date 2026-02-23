@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstring>
 #include <stdexcept>
+#include <thread>   // std::this_thread::sleep_for
 
 #include <errno.h>
 #include <fcntl.h>
@@ -154,7 +155,8 @@ void TelemetrixSerial::send_command(const std::vector<uint8_t>& cmd_without_len)
 
 void TelemetrixSerial::stop_drain_thread()
 {
-  draining_.store(false);
+  // drain_thread_ is currently unused (never started).
+  // Guard is kept for future use; joinable() will simply return false.
   if (drain_thread_.joinable()) drain_thread_.join();
 }
 
@@ -164,10 +166,8 @@ Px3ServoNode::Px3ServoNode()
 : Node("px3")
 {
   // px3 のパラメータ（以前と同名）
-  declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
-  declare_parameter<int>("baudrate", 115200);
-  const auto port = get_parameter("serial_port").as_string();
-  const auto baud = get_parameter("baudrate").as_int();
+  const auto port = declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
+  const auto baud = static_cast<int>(declare_parameter<int>("baudrate", 115200));
   bool init_ok = false;
 
   try {

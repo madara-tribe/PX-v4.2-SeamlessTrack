@@ -47,9 +47,8 @@ private:
   int baudrate_{115200};
   int fd_{-1};
 
-  std::atomic<bool> draining_{false};
-  std::thread drain_thread_;
   std::atomic<bool> shutdown_done_{false};
+  std::thread drain_thread_;  // 将来のread-drain実装用に残す
 };
 
 // px3 ノード（以前の AngleForwarder 相当）
