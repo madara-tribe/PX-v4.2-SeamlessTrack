@@ -10,11 +10,11 @@
 #include <string>
 #include <filesystem>
 
-#define ONNX_YOLO_PATH "/weights/yolov7Tiny_640_640.onnx"
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
 #define ARK_TIME 10
-#define CALIB_YAML_PATH "/weights/calib_result.yaml"
+#define ONNX_YOLO_PATH  "weights/yolov7Tiny_640_640.onnx"
+#define CALIB_YAML_PATH "weights/calib_result.yaml"
 
 using namespace std::chrono_literals;
 

@@ -10,3 +10,17 @@ cpp// 毎回文字列を動的に構築している
 const std::string out = pkg_path + "data/" + name_prefix + std::to_string(frame_id) + ".png";
 std::filesystem::path を使えばより安全で可読性が上がります。
 
+
+9. inference.cpp に <string> の明示的インクルードがない
+前回の指摘通りです。std::to_string を使っているのに <string> がなく、他ヘッダか>らの間接インクルードに依存しています。
+cpp// inference.cpp の先頭に追加
+#include <string>
+
+
+12. パスの二重スラッシュ問題
+cpp// pkg_path = "/ros2_ws/work/src/px2/"  (末尾スラッシュあり)
+// CALIB_YAML_PATH = "/weights/..."      (先頭スラッシュあり)
+pkg_path + CALIB_YAML_PATH  // → "/ros2_ws/work/src/px2//weights/..."
+改善案: マクロから先頭スラッシュを除く。
+cpp#define CALIB_YAML_PATH "weights/calib_result.yaml"
+#define ONNX_YOLO_PATH  "weights/yolov7Tiny_640_640.onnx"
