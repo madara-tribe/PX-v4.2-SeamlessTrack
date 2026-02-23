@@ -1,6 +1,6 @@
 according to below instruction, I changed the scripts. check it out that there are mistake that cause compile error.
 
-## instruction
+## instruction 1
 7. declare_parameter + get_parameter のペアが冗長
 ROS2では declare_parameter の戻り値を直接使えます。
 cpp// 現状（冗長）
@@ -9,3 +9,20 @@ watch_width_ = get_parameter("watch_width").as_int();
 
 // 改善後
 watch_width_ = declare_parameter<int>("watch_width", 320);
+
+## instruction 2
+4. タイポ・命名の不一致
+複数箇所に誤字と不統一な命名があります。
+現状修正案ComputeYawDegcomputeYawDeg (小文字始まりに統一)ComputePicthDegcomputePitchDeg (Picth→Pitch)Ke_gain, Ke_picth_gainkp_yaw_, kp_pitch_Kd_gain, Kd_pitch_gainkd_yaw_, kd_pitch_Xcenter_deg, Ycenter_degx_center_deg_, y_center_deg_ARK_TIME (ACKのはず)kAckTimeoutMsthirds_target_ (パラメータ名に末尾_)thirds_target
+
+## instruction 3
+3. マジックナンバーが散在している
+inference.cpp / inference.h 両方に数値リテラルが直接書かれています。
+cpp// 悪い例
+if (box.area() >= 1.0) { ... }
+const double target_y_local = active_height_ * 0.5;
+std::this_thread::sleep_for(period - dt);
+改善案: inference.h に constexpr でまとめる。
+cppstatic constexpr double kMinBoxArea      = 1.0;
+static constexpr double kTargetYRatio    = 0.5;
+static constexpr int    kAckTimeoutMs    = 10;   // ARK_TIME の代替

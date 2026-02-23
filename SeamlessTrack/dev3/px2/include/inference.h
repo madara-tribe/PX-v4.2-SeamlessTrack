@@ -94,8 +94,8 @@ private:
   // Servo state
   double  servo_x_deg_ = 90;
   double  servo_y_deg_ = 90;
-  double Xcenter_deg = 90.0;
-  double Ycenter_deg = 60.0;
+  double x_center_deg_ = 90.0;
+  double y_center_deg_ = 60.0;
   double y_max_ = 90.0;
   double y_min_ = 20.0;
   double x_max_ = 90.0;
@@ -116,10 +116,10 @@ private:
 
   // yaw pitch deg
   const double MAX_STEP = 5.0;
-  double Ke_gain = 0.6;
-  double Kd_gain = 0.6;
-  double Ke_picth_gain = 0.6;
-  double Kd_pitch_gain = 0.6;
+  double kp_yaw_   = 0.6;
+  double kd_yaw_   = 0.6;
+  double kp_pitch_ = 0.6;
+  double kd_pitch_ = 0.6;
 
   // ===== Main pipeline =====
   void callbackInference();
@@ -133,8 +133,8 @@ private:
 
   // servo publish / ack
   bool wait_for_ack_ms(int timeout_ms);
-  void ComputeYawDeg(const cv::Rect2d& box);
-  void ComputePicthDeg(const cv::Rect2d& box);
+  void computeYawDeg(const cv::Rect2d& box);
+  void computePitchDeg(const cv::Rect2d& box);
   void publishState(float yaw_deg, float pitch_deg);
 
   // debug

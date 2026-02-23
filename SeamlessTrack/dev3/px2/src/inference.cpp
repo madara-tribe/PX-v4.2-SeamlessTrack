@@ -12,7 +12,7 @@
 
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
-#define ARK_TIME 10
+constexpr int kAckTimeoutMs = 10;
 #define ONNX_YOLO_PATH  "weights/yolov7Tiny_640_640.onnx"
 #define CALIB_YAML_PATH "weights/calib_result.yaml"
 
@@ -54,23 +54,23 @@ OnnxInferenceNode::OnnxInferenceNode()
   x_min_               = declare_parameter<double>("xmin",          0.0);
   y_max_               = declare_parameter<double>("ymax",         90.0);
   y_min_               = declare_parameter<double>("ymin",         20.0);
-  Xcenter_deg          = declare_parameter<double>("Xcenter_deg",  90.0);
-  Ycenter_deg          = declare_parameter<double>("Ycenter_deg",  60.0);
+  x_center_deg_        = declare_parameter<double>("x_center_deg",  90.0);
+  y_center_deg_        = declare_parameter<double>("y_center_deg",  60.0);
 
   // -------------------- axis controller init --------------------
-  yaw_axis_.Kp           = Ke_gain;
-  yaw_axis_.Kd           = Kd_gain;
+  yaw_axis_.Kp           = kp_yaw_;
+  yaw_axis_.Kd           = kd_yaw_;
   yaw_axis_.max_step_deg = MAX_STEP;
-  yaw_axis_.center_deg   = Xcenter_deg;
+  yaw_axis_.center_deg   = x_center_deg_;
   yaw_axis_.min_deg      = x_min_;
   yaw_axis_.max_deg      = x_max_;
   yaw_axis_.validate("yaw_axis");   // ← パラメータ検証
   yaw_axis_.reset(0.0);
 
-  pitch_axis_.Kp           = Ke_picth_gain;
-  pitch_axis_.Kd           = Kd_pitch_gain;
+  pitch_axis_.Kp           = kp_pitch_;
+  pitch_axis_.Kd           = kd_pitch_;
   pitch_axis_.max_step_deg = MAX_STEP;
-  pitch_axis_.center_deg   = Ycenter_deg;
+  pitch_axis_.center_deg   = y_center_deg_;
   pitch_axis_.min_deg      = y_min_;
   pitch_axis_.max_deg      = y_max_;
   pitch_axis_.validate("pitch_axis");  // ← パラメータ検証
@@ -230,7 +230,7 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
       [this]{ return ack_ready_; });
 }
 
-void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
+void OnnxInferenceNode::computeYawDeg(const cv::Rect2d& box){
   /*
   - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
   - ke_gain : gain parameter for err_deg
@@ -248,7 +248,7 @@ void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
     yaw_rad, yaw_axis_.prev_err_deg, servo_x_deg_);
 }
 
-void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box)
+void OnnxInferenceNode::computePitchDeg(const cv::Rect2d& box)
 {
   const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
   const double target_y_local = active_height_ * 0.5;
@@ -298,7 +298,7 @@ void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
   pub_abs_->publish(m);
 
   // do not block forever; treat ACK as flow control / health check
-  if (!wait_for_ack_ms(ARK_TIME)) {
+  if (!wait_for_ack_ms(kAckTimeoutMs)) {
     RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
   }
 }
@@ -309,11 +309,11 @@ void OnnxInferenceNode::callbackInference()
   started_ = true;
 
   if (!center_sent_) {
-    publishState(static_cast<float>(Xcenter_deg), static_cast<float>(Ycenter_deg));
+    publishState(static_cast<float>(x_center_deg_), static_cast<float>(y_center_deg_));
     center_sent_ = true;
     RCLCPP_INFO(this->get_logger(),
       "px2: initial center sent via publishState(): X=%.2f Y=%.2f",
-      Xcenter_deg, Ycenter_deg);
+      x_center_deg_, y_center_deg_);
   }
   RCLCPP_INFO(get_logger(), "[px2] Starting WATCH→DETECT+TRACK→COOLDOWN state machine.");
 
@@ -359,9 +359,9 @@ void OnnxInferenceNode::callbackInference()
 
     if (box.area() >= 1.0) {
       no_det_frames_ = 0;
-
-      ComputeYawDeg(box);
-      ComputePicthDeg(box);
+      
+      computeYawDeg(box);
+      computePitchDeg(box);
       publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_");
     } else {
