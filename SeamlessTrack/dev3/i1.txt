@@ -1,0 +1,17 @@
+according to your instruction like below, modify the necessary code.
+also follow below rule.
+
+## rule
+1. never rewrite or modify unrelated parts.
+2. rewrite only related parts
+3. tell me where you modified
+
+## your instruction1
+7. declare_parameter + get_parameter のペアが冗長
+ROS2では declare_parameter の戻り値を直接使えます。
+cpp// 現状（冗長）
+declare_parameter<int>("watch_width", 320);
+watch_width_ = get_parameter("watch_width").as_int();
+
+// 改善後
+watch_width_ = declare_parameter<int>("watch_width", 320);
