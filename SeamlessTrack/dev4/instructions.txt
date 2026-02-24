@@ -58,3 +58,10 @@ private:              // ← 2つ目のprivate:
   ...
 C++では private: を複数書いても動くが、メソッドとメンバが1つの private: にまとまっている方が可読性が高い。inference.h では1つにまとまっているので統一すべき。
 → 改善案: メソッド群とメンバ変数群を1つの private: にまとめ、間にコメントで区切る。
+
+## 6
+⑥ Px3ServoNode コンストラクタがやりすぎ（責務過多）
+コンストラクタが「シリアル初期化 + Arduino reset待ち + detach + attach + publisher/subscriber設定」を1つのブロックでやっている。init失敗時もpublisher設定は続行するが、失敗時のboard_はnullptrのまま後でon_angleが呼ばれるとif (board_)でサイレントに無視される構造。
+→ 改善案: init_hardware() という private メソッドに切り出して bool を返す。コンストラクタは呼び出しと結果確認だけにする
+
+

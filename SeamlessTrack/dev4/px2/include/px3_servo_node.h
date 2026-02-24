@@ -59,6 +59,7 @@ public:
   ~Px3ServoNode() override;
 
 private:
+  bool init_hardware(const std::string& port, int baud);
   void on_angle(custom_msgs::msg::AbsResult::ConstSharedPtr msg);
 
 private:

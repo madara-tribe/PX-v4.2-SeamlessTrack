@@ -159,32 +159,8 @@ Px3ServoNode::Px3ServoNode()
   // px3 のパラメータ（以前と同名）
   const auto port = declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
   const auto baud = static_cast<int>(declare_parameter<int>("baudrate", 115200));
-  bool init_ok = false;
-
-  try {
-    board_ = std::make_unique<TelemetrixSerial>(port, baud);
-
-    // Arduino reset待ち（送信前）
-    std::this_thread::sleep_for(std::chrono::seconds(4));
-
-    // 前回状態の残りを消す（2回目起動の不安定化対策）
-    board_->servo_detach(SERVO_X_PIN);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    board_->servo_detach(SERVO_Y_PIN);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-
-    // attach（連打しない）
-    board_->servo_attach(SERVO_X_PIN, 544, 2000);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    board_->servo_attach(SERVO_Y_PIN, 544, 2000);
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
-
-    init_ok = true;
-    RCLCPP_INFO(get_logger(), "px3: serial OK");
-
-  } catch (const std::exception& e) {
-    RCLCPP_ERROR(get_logger(), "px3: serial init failed: %s", e.what());
-  }
+  
+  const bool init_ok = init_hardware(port, baud);
 
   // px3_ready (latched)
   auto ready_qos = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
@@ -203,6 +179,35 @@ Px3ServoNode::Px3ServoNode()
     "inference", 10,
     std::bind(&Px3ServoNode::on_angle, this, std::placeholders::_1)
   );
+}
+
+bool Px3ServoNode::init_hardware(const std::string& port, int baud)
+{
+  try {
+    board_ = std::make_unique<TelemetrixSerial>(port, baud);
+
+    // Arduino reset待ち（送信前）
+    std::this_thread::sleep_for(std::chrono::seconds(4));
+
+    // 前回状態の残りを消す（2回目起動の不安定化対策）
+    board_->servo_detach(SERVO_X_PIN);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    board_->servo_detach(SERVO_Y_PIN);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+    // attach（連打しない）
+    board_->servo_attach(SERVO_X_PIN, 544, 2000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    board_->servo_attach(SERVO_Y_PIN, 544, 2000);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
+    RCLCPP_INFO(get_logger(), "px3: serial OK");
+    return true;
+
+  } catch (const std::exception& e) {
+    RCLCPP_ERROR(get_logger(), "px3: serial init failed: %s", e.what());
+    return false;
+  }
 }
 
 Px3ServoNode::~Px3ServoNode()
