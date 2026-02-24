@@ -1,0 +1,38 @@
+## 1
+① on_angle() の x_angle == 0 / y_angle == 0 スキップが危険
+cpp// 現状
+if (msg->x_angle != 0.0f) { board_->servo_write(..., msg->x_angle); }
+if (msg->y_angle != 0.0f) { board_->servo_write(..., msg->y_angle); }
+inference.cpp の publishState() は常に x/y 両方を送っている。角度が正確に 0.0f になった瞬間（例えばセンター位置がゼロ付近の場合）にサーボが動かなくなる。意図した仕様か曖昧で、バグになりうる。
+→ 改善案: 0 をスキップする理由がないなら条件を削除。残すなら kSkipAngle のような定数 + コメントで意図を明示。
+
+## 2
+② stop_drain_thread() がプライベートメソッドとして宣言されているが、drain_thread_ は使われないのに shutdown() から毎回呼ばれる
+将来実装予定でも、現状は shutdown() の流れが余分なメソッド呼び出しを挟んでいて読む人を混乱させる。
+→ 改善案: drain_thread_ を実装するまで stop_drain_thread() の宣言・定義・呼び出しをすべて削除し、代わりに shutdown() 内に1行コメントで「将来ここでdrainする」と書く。
+
+## 5
+⑤ on_angle() で ConstSharedPtr ではなく SharedPtr を使っている
+cpp// 現状
+void Px3ServoNode::on_angle(const custom_msgs::msg::AbsResult::SharedPtr msg)
+inference.cpp の px3_ack_sub_ では正しく ConstSharedPtr を使っている。ROS2のベストプラクティスはコールバック引数に ConstSharedPtr を使うこと（コピー回避・意図明示）。
+→ 改善案:
+cppvoid on_angle(custom_msgs::msg::AbsResult::ConstSharedPtr msg);
+
+## 10
+⑩ px3_system_launch.py の parameters dict に "device_path" キーが2回定義されている
+pythonparameters=[{
+    "device_path": LaunchConfiguration("camera_path"),  # ← 1回目 (px2用)
+    ...
+    "device_path": LaunchConfiguration("camera_path"),  # ← 2回目 (watch node用コメントつき)
+}]
+Python の dict は同一キーの後勝ちなので実害はないが、混乱を招く。
+→ 改善案: 重複している2行目を削除する。
+
+## 11
+⑪ send_command() の引数名 cmd_without_len が長くて冗長
+パケットフォーマットの知識を引数名で表現しているが、payload や cmd_bytes の方がシンプルで意図が伝わる。
+
+## 12
+⑫ write_all() という名前が汎用的すぎる
+この関数はシリアルFDへの書き込み専用なのに名前が汎用的。serial_write_all() か、クラスメソッドなので fd_write_all() の方が明示的。
