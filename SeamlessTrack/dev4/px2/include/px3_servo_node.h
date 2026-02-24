@@ -15,8 +15,8 @@ namespace px3_embedded
 {
 
 // ピン番号（以前の px3 と同じ）
-inline constexpr int SERVO_X_PIN = 10;
-inline constexpr int SERVO_Y_PIN = 9;
+inline constexpr uint8_t SERVO_X_PIN = 10;
+inline constexpr uint8_t SERVO_Y_PIN = 9;
 
 // Telemetrix command IDs (Telemetrix4Arduino)
 inline constexpr uint8_t CMD_SERVO_ATTACH = 7;
@@ -37,11 +37,12 @@ public:
   void shutdown();
 
 private:
+  // ----- methods -----
   void open_port();
   void fd_write_all(const uint8_t* data, size_t len);
   void send_command(const std::vector<uint8_t>& payload);
 
-private:
+  // ----- members -----
   std::string port_;
   int baudrate_{115200};
   int fd_{-1};

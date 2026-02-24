@@ -36,3 +36,25 @@ Python の dict は同一キーの後勝ちなので実害はないが、混乱�
 ## 12
 ⑫ write_all() という名前が汎用的すぎる
 この関数はシリアルFDへの書き込み専用なのに名前が汎用的。serial_write_all() か、クラスメソッドなので fd_write_all() の方が明示的。
+
+## 3
+③ static_cast<uint8_t>(SERVO_X_PIN) が何度も繰り返されている
+cpp// 現状（4箇所に同じキャスト）
+board_->servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
+board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2000);
+SERVO_X_PIN / SERVO_Y_PIN が int で定義されているため毎回キャストが必要になっている。
+→ 改善案: 型を最初から uint8_t にする。
+cppinline constexpr uint8_t SERVO_X_PIN = 10;
+inline constexpr uint8_t SERVO_Y_PIN = 9;
+
+# 7
+⑦ private: セクションが2つある（冗長）
+cpp// 現状 px3_servo_node.h
+private:
+  void open_port();
+  ...
+private:              // ← 2つ目のprivate:
+  std::string port_;
+  ...
+C++では private: を複数書いても動くが、メソッドとメンバが1つの private: にまとまっている方が可読性が高い。inference.h では1つにまとまっているので統一すべき。
+→ 改善案: メソッド群とメンバ変数群を1つの private: にまとめ、間にコメントで区切る。

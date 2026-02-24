@@ -76,8 +76,8 @@ void TelemetrixSerial::shutdown()
 
   // detach を確実に届ける（2回目起動の不安定化対策）
   try {
-    servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
-    servo_detach(static_cast<uint8_t>(SERVO_Y_PIN));
+    servo_detach(SERVO_X_PIN);
+    servo_detach(SERVO_Y_PIN);
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   } catch (...) {
     // close優先
@@ -168,15 +168,15 @@ Px3ServoNode::Px3ServoNode()
     std::this_thread::sleep_for(std::chrono::seconds(4));
 
     // 前回状態の残りを消す（2回目起動の不安定化対策）
-    board_->servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
+    board_->servo_detach(SERVO_X_PIN);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    board_->servo_detach(static_cast<uint8_t>(SERVO_Y_PIN));
+    board_->servo_detach(SERVO_Y_PIN);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
     // attach（連打しない）
-    board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2000);
+    board_->servo_attach(SERVO_X_PIN, 544, 2000);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 544, 2000);
+    board_->servo_attach(SERVO_Y_PIN, 544, 2000);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
     init_ok = true;
@@ -215,8 +215,8 @@ Px3ServoNode::~Px3ServoNode()
 void Px3ServoNode::on_angle(custom_msgs::msg::AbsResult::ConstSharedPtr msg)
 {
   if (board_) {
-    board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), static_cast<int>(msg->x_angle));
-    board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), static_cast<int>(msg->y_angle));
+    board_->servo_write(SERVO_X_PIN, static_cast<int>(msg->x_angle));
+    board_->servo_write(SERVO_Y_PIN, static_cast<int>(msg->y_angle));
   }
 
   std_msgs::msg::Bool ack;
