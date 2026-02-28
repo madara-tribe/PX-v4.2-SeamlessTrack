@@ -39,6 +39,10 @@ class OnnxInferenceNode : public rclcpp::Node
 {
 public:
   explicit OnnxInferenceNode();
+  ~OnnxInferenceNode()
+  {
+    if (pipeline_thread_.joinable()) pipeline_thread_.join();
+  }
 
 private:
   enum class Mode { WATCH, DETECT_TRACK };
@@ -70,6 +74,7 @@ private:
   // ===== Flow / state =====
   std::atomic<bool> px3_ready_{false};
   bool started_ = false;
+  std::thread pipeline_thread_;  // dedicated pipeline thread (item 1)
   Mode mode_{Mode::WATCH};
 
   // Camera settings
@@ -94,8 +99,8 @@ private:
   // Servo state
   double  servo_x_deg_ = 90;
   double  servo_y_deg_ = 90;
-  double Xcenter_deg = 90.0;
-  double Ycenter_deg = 60.0;
+  double x_center_deg_ = 90.0;
+  double y_center_deg_ = 60.0;
   double y_max_ = 90.0;
   double y_min_ = 20.0;
   double x_max_ = 90.0;
@@ -115,14 +120,18 @@ private:
   double target_y = -1;
 
   // yaw pitch deg
+  static constexpr double kMinBoxArea   = 1.0;   // minimum valid detection area (px^2)
+  static constexpr double kTargetYRatio = 0.5;   // vertical target position ratio (center)
+  static constexpr int    kAckTimeoutMs = 10;     // px3 ACK wait timeout [ms]
   const double MAX_STEP = 5.0;
-  double Ke_gain = 0.6;
-  double Kd_gain = 0.6;
-  double Ke_picth_gain = 0.6;
-  double Kd_pitch_gain = 0.6;
+  double kp_yaw_   = 0.6;
+  double kd_yaw_   = 0.6;
+  double kp_pitch_ = 0.6;
+  double kd_pitch_ = 0.6;
 
   // ===== Main pipeline =====
-  void callbackInference();
+  void callbackInference();   // timer cb: fires once, spawns pipeline_thread_
+  void runPipelineLoop();     // blocking loop running in pipeline_thread_
 
   // helpers
   bool applyCameraSettings(int width, int height, double fps);
@@ -133,8 +142,8 @@ private:
 
   // servo publish / ack
   bool wait_for_ack_ms(int timeout_ms);
-  void ComputeYawDeg(const cv::Rect2d& box);
-  void ComputePicthDeg(const cv::Rect2d& box);
+  void computeYawDeg(const cv::Rect2d& box);
+  void computePitchDeg(const cv::Rect2d& box);
   void publishState(float yaw_deg, float pitch_deg);
 
   // debug

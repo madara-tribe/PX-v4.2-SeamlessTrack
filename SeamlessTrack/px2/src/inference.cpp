@@ -12,7 +12,6 @@
 
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
-#define ARK_TIME 10
 #define ONNX_YOLO_PATH  "weights/yolov7Tiny_640_640.onnx"
 #define CALIB_YAML_PATH "weights/calib_result.yaml"
 
@@ -25,77 +24,52 @@ OnnxInferenceNode::OnnxInferenceNode()
 : Node("px2")
 {
   // -------------------- parameters --------------------
-  declare_parameter<std::string>("device_path", "/dev/video0");
+  device_path          = declare_parameter<std::string>("device_path", "/dev/video0");
 
   // mode parameters
-  declare_parameter<int>("watch_width", 320);
-  declare_parameter<int>("watch_height", 240);
-  declare_parameter<double>("watch_fps", 2.0);
+  watch_width_         = declare_parameter<int>   ("watch_width",  320);
+  watch_height_        = declare_parameter<int>   ("watch_height", 240);
+  watch_fps_           = declare_parameter<double>("watch_fps",    2.0);
 
-  declare_parameter<int>("active_width", 1920);
-  declare_parameter<int>("active_height", 1080);
-  declare_parameter<double>("active_fps", 30.0);
+  active_width_        = declare_parameter<int>   ("active_width",  1920);
+  active_height_       = declare_parameter<int>   ("active_height", 1080);
+  active_fps_          = declare_parameter<double>("active_fps",    30.0);
 
   // motion detection
-  declare_parameter<int>("motion_diff_thresh", 25);
-  declare_parameter<double>("motion_ratio_thresh", 0.01);
-  declare_parameter<int>("motion_min_frames", 2);
+  motion_diff_thresh_  = declare_parameter<int>   ("motion_diff_thresh",  25);
+  motion_ratio_thresh_ = declare_parameter<double>("motion_ratio_thresh", 0.01);
+  motion_min_frames_   = declare_parameter<int>   ("motion_min_frames",   2);
 
   // cooldown
-  declare_parameter<int>("lost_max_frames", 15);
+  lost_max_frames_     = declare_parameter<int>("lost_max_frames", 15);
 
   // misc
-  declare_parameter<bool>("save_frames", false);
-  declare_parameter<std::string>("thirds_target", "center");
-  declare_parameter<bool>("preprocess_enable", true);
-  declare_parameter<double>("xmax", 180.0);
-  declare_parameter<double>("xmin", 0.0);
-  declare_parameter<double>("ymax", 90.0);
-  declare_parameter<double>("ymin", 20.0);
-  declare_parameter<double>("Xcenter_deg", 90.0);
-  declare_parameter<double>("Ycenter_deg", 60.0);
+  save_frames_         = declare_parameter<bool>       ("save_frames",       false);
+  thirds_target_       = vision::thirds::parseThirdsTarget(
+                           declare_parameter<std::string>("thirds_target", "center"));
+  preproc_enable_      = declare_parameter<bool>       ("preprocess_enable", true);
 
-  device_path       = get_parameter("device_path").as_string();
-
-  watch_width_      = get_parameter("watch_width").as_int();
-  watch_height_     = get_parameter("watch_height").as_int();
-  watch_fps_        = get_parameter("watch_fps").as_double();
-
-  active_width_     = get_parameter("active_width").as_int();
-  active_height_    = get_parameter("active_height").as_int();
-  active_fps_       = get_parameter("active_fps").as_double();
-
-  motion_diff_thresh_  = get_parameter("motion_diff_thresh").as_int();
-  motion_ratio_thresh_ = get_parameter("motion_ratio_thresh").as_double();
-  motion_min_frames_   = get_parameter("motion_min_frames").as_int();
-
-  lost_max_frames_  = get_parameter("lost_max_frames").as_int();
-
-  save_frames_      = get_parameter("save_frames").as_bool();
-  thirds_target_ = vision::thirds::parseThirdsTarget(get_parameter("thirds_target").as_string());
-  preproc_enable_   = get_parameter("preprocess_enable").as_bool();
-
-  x_max_            = get_parameter("xmax").as_double();
-  x_min_            = get_parameter("xmin").as_double();
-  y_max_            = get_parameter("ymax").as_double();
-  y_min_            = get_parameter("ymin").as_double();
-  Xcenter_deg       = get_parameter("Xcenter_deg").as_double();
-  Ycenter_deg       = get_parameter("Ycenter_deg").as_double();
+  x_max_               = declare_parameter<double>("xmax",        180.0);
+  x_min_               = declare_parameter<double>("xmin",          0.0);
+  y_max_               = declare_parameter<double>("ymax",         90.0);
+  y_min_               = declare_parameter<double>("ymin",         20.0);
+  x_center_deg_        = declare_parameter<double>("x_center_deg",  90.0);
+  y_center_deg_        = declare_parameter<double>("y_center_deg",  60.0);
 
   // -------------------- axis controller init --------------------
-  yaw_axis_.Kp           = Ke_gain;
-  yaw_axis_.Kd           = Kd_gain;
+  yaw_axis_.Kp           = kp_yaw_;
+  yaw_axis_.Kd           = kd_yaw_;
   yaw_axis_.max_step_deg = MAX_STEP;
-  yaw_axis_.center_deg   = Xcenter_deg;
+  yaw_axis_.center_deg   = x_center_deg_;
   yaw_axis_.min_deg      = x_min_;
   yaw_axis_.max_deg      = x_max_;
   yaw_axis_.validate("yaw_axis");   // ← パラメータ検証
   yaw_axis_.reset(0.0);
 
-  pitch_axis_.Kp           = Ke_picth_gain;
-  pitch_axis_.Kd           = Kd_pitch_gain;
+  pitch_axis_.Kp           = kp_pitch_;
+  pitch_axis_.Kd           = kd_pitch_;
   pitch_axis_.max_step_deg = MAX_STEP;
-  pitch_axis_.center_deg   = Ycenter_deg;
+  pitch_axis_.center_deg   = y_center_deg_;
   pitch_axis_.min_deg      = y_min_;
   pitch_axis_.max_deg      = y_max_;
   pitch_axis_.validate("pitch_axis");  // ← パラメータ検証
@@ -255,12 +229,8 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
       [this]{ return ack_ready_; });
 }
 
-void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
-  /*
-  - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
-  - ke_gain : gain parameter for err_deg
-  - Kd_gain : gain parameter for d_err_deg
-  */
+void OnnxInferenceNode::computeYawDeg(const cv::Rect2d& box){
+  
   const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
   target_x = vision::thirds::thirdsX(active_width_, thirds_target_, p_meas.x);
   const cv::Point2f p_tgt((float)target_x, p_meas.y);
@@ -273,10 +243,10 @@ void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
     yaw_rad, yaw_axis_.prev_err_deg, servo_x_deg_);
 }
 
-void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box)
+void OnnxInferenceNode::computePitchDeg(const cv::Rect2d& box)
 {
   const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
-  const double target_y_local = active_height_ * 0.5;
+  const double target_y_local = active_height_ * kTargetYRatio;
   target_y = target_y_local;
 
   const cv::Point2f p_tgt(p_meas.x, (float)target_y_local);
@@ -295,7 +265,7 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                                   const std::string& name_prefix)
 {
   if (!save_frames_) return;
-  if (roi_img.area() < 1.0) return; // avoid disk spam
+  if (roi_img.area() < kMinBoxArea) return; // avoid disk spam
 
   cv::Mat vis = frame.clone();
   vision::thirds::drawThirdsOverlayXY(vis,
@@ -323,7 +293,7 @@ void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
   pub_abs_->publish(m);
 
   // do not block forever; treat ACK as flow control / health check
-  if (!wait_for_ack_ms(ARK_TIME)) {
+  if (!wait_for_ack_ms(kAckTimeoutMs)) {
     RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
   }
 }
@@ -334,12 +304,20 @@ void OnnxInferenceNode::callbackInference()
   started_ = true;
 
   if (!center_sent_) {
-    publishState(static_cast<float>(Xcenter_deg), static_cast<float>(Ycenter_deg));
+    publishState(static_cast<float>(x_center_deg_), static_cast<float>(y_center_deg_));
     center_sent_ = true;
     RCLCPP_INFO(this->get_logger(),
       "px2: initial center sent via publishState(): X=%.2f Y=%.2f",
-      Xcenter_deg, Ycenter_deg);
+      x_center_deg_, y_center_deg_);
   }
+
+  // Spawn dedicated thread so the executor thread is not blocked
+  pipeline_thread_ = std::thread(&OnnxInferenceNode::runPipelineLoop, this);
+}
+
+
+void OnnxInferenceNode::runPipelineLoop()
+{
   RCLCPP_INFO(get_logger(), "[px2] Starting WATCH→DETECT+TRACK→COOLDOWN state machine.");
 
   int frame_id = 0;
@@ -382,11 +360,11 @@ void OnnxInferenceNode::callbackInference()
 
     cv::Rect2d box = vision::bbox::findBiggestBBox(results);
 
-    if (box.area() >= 1.0) {
+    if (box.area() >= kMinBoxArea) {
       no_det_frames_ = 0;
-
-      ComputeYawDeg(box);
-      ComputePicthDeg(box);
+      
+      computeYawDeg(box);
+      computePitchDeg(box);
       publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_");
     } else {
