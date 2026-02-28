@@ -40,7 +40,7 @@ def generate_launch_description():
 
     # px2 center params (your existing px2 logic)
     arg_Xcenter_deg = DeclareLaunchArgument("Xcenter_deg", default_value="30.0", description="X center used in px2 logic (deg)")
-    arg_Ycenter_deg = DeclareLaunchArgument("Ycenter_deg", default_value="20.0", description="Y center used in px2 logic (deg)")
+    arg_Ycenter_deg = DeclareLaunchArgument("Ycenter_deg", default_value="5.0", description="Y center used in px2 logic (deg)")
 
     # Tracker controls
     arg_thirds      = DeclareLaunchArgument("thirds_target",       default_value="center", description="left|center|right|auto")

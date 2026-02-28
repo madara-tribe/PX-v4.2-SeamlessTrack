@@ -1,6 +1,7 @@
 #include "px_watch_node.h"
 #include <chrono>
 #include <functional>
+#include <rclcpp/rclcpp.hpp>
 
 using namespace std::chrono_literals;
 
@@ -164,13 +165,21 @@ void PxWatchNode::tick()
 
   const bool motion = detectMotion(frame);
   if (motion) {
-    // Request px2 to start DETECT+TRACK.
-    publishWakeup(true);
-
-    // Immediately release camera to avoid contention.
     watch_enabled_ = false;
     closeCamera();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    publishWakeup(true);
+
   }
   // OFF is handled by px2 (COOLDOWN): px2 publishes /px_wakeup=false on lost.
 }
 } // namespace px_watch
+
+int main(int argc, char * argv[])
+{
+  rclcpp::init(argc, argv);
+  auto node = std::make_shared<px_watch::PxWatchNode>();
+  rclcpp::spin(node);
+  rclcpp::shutdown();
+  return 0;
+}

@@ -183,9 +183,9 @@ Px3ServoNode::Px3ServoNode()
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
     // attach（連打しない）
-    board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2000);
+    board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 1000, 2000);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 544, 2000);
+    board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 1000, 2000);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
     init_ok = true;

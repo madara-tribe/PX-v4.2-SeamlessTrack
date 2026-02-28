@@ -1,25 +1,27 @@
 #ifndef ONNX_INFERENCE_HPP_
 #define ONNX_INFERENCE_HPP_
 
-#include <chrono>
+// --- Standard library (only what this header directly needs) ---
+#include <atomic>
 #include <condition_variable>
 #include <memory>
-#include <string>
-#include <atomic>
-#include <cmath>
 #include <mutex>
-#include <algorithm>
+#include <string>
+#include <thread>   // kept: will be needed when pipeline_thread_ is added (item 1)
 #include <vector>
-#include <thread>
-#include <iostream>
 
-#include <opencv2/opencv.hpp>
+// --- OpenCV (minimal: only types used in member declarations / method signatures) ---
+#include <opencv2/core.hpp>     // cv::Mat, cv::Rect2d, cv::Point2f
+#include <opencv2/videoio.hpp>  // cv::VideoCapture
+#include <opencv2/imgproc.hpp>
+#include <opencv2/imgcodecs.hpp>
+
+// --- ROS2 ---
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
 #include "custom_msgs/msg/abs_result.hpp"
 
-#define PKG_PATH "/ros2_ws/work/src/px2/"
-
+// --- Project ---
 #include "yolo_inference.h"
 #include "vision/camera_calibration.hpp"
 #include "vision/thirds_target.hpp"
@@ -30,6 +32,9 @@
 
 namespace onnx_inference
 {
+  // instruction 10: constexpr in namespace scope — no macro pollution, type-safe
+static constexpr const char* kPkgPath = "/ros2_ws/work/src/px2/";
+
 class OnnxInferenceNode : public rclcpp::Node
 {
 public:
@@ -57,7 +62,7 @@ private:
   bool center_sent_ = false;
 
   // ===== Config / resources =====
-  std::string pkg_path = PKG_PATH;
+  std::string pkg_path = kPkgPath;
   std::string device_path;
   cv::VideoCapture cap_;
   std::unique_ptr<YoloDetect> yolo_;

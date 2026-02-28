@@ -2,11 +2,19 @@
 #include "px3_servo_node.h"  
 #include "px_watch_node.h"  
 
-#define ONNX_YOLO_PATH "/weights/yolov7Tiny_640_640.onnx"
+// Headers used in this .cpp but no longer in inference.h
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <filesystem>
+
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
 #define ARK_TIME 10
-#define CALIB_YAML_PATH "/weights/calib_result.yaml"
+#define ONNX_YOLO_PATH  "weights/yolov7Tiny_640_640.onnx"
+#define CALIB_YAML_PATH "weights/calib_result.yaml"
 
 using namespace std::chrono_literals;
 
@@ -296,8 +304,9 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                       /*grid*/ {0,255,255}, /*x_color*/ {0,0,255}, /*y_color*/ {255,0,255});
   cv::rectangle(vis, roi_img, {0,255,0}, 2);
 
-  const std::string out = pkg_path + "data/" + name_prefix + std::to_string(frame_id) + ".png";
-  cv::imwrite(out, vis);
+  const std::filesystem::path out =
+  std::filesystem::path(pkg_path) / "data" / (name_prefix + std::to_string(frame_id) + ".png");
+  cv::imwrite(out.string(), vis);
 }
 
 void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
