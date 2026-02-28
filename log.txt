@@ -1,0 +1,90 @@
+developer@hagi-px:/ros2_ws/work$ ./run.sh
+[INFO] [launch]: All log files can be found below /home/developer/.ros/log/2026-02-28-02-46-20-901770-hagi-px-3818
+[INFO] [launch]: Default logging verbosity is set to INFO
+[INFO] [px2-1]: process started with pid [3820]
+[px2-1] [INFO] [1772246785.241155229] [px2]: px3: serial OK
+[px2-1] [WARN] [1772246785.243073512] [rcl.logging_rosout]: Publisher already registered for provided node name. If this is due to multiple nodes with the same name then all logs for that logger name will go out over the existing publisher. As soon as any node with that name is destructed it will unregister the publisher, preventing any further logs for that name from being published on the rosout topic.
+[px2-1] [INFO] [1772246785.246630515] [px2]: Opening camera at: /dev/video2
+[px2-1] [ WARN:0@4.274] global cap_gstreamer.cpp:2784 handleMessage OpenCV | GStreamer warning: Embedded video playback halted; module source reported: Could not read from resource.
+[px2-1] [ WARN:0@4.274] global cap_gstreamer.cpp:1679 open OpenCV | GStreamer warning: unable to start pipeline
+[px2-1] [ WARN:0@4.274] global cap_gstreamer.cpp:1164 isPipelinePlaying OpenCV | GStreamer warning: GStreamer: pipeline have not been created
+[px2-1] [INFO] [1772246785.551301696] [px2]: Camera settings: 320x240 @ 5.00 (requested 320x240 @ 2.00)
+[px2-1] [INFO] [1772246785.551729797] [px2]: Loaded calibration: (calib 1280x720 -> active 1920x1080)
+[px2-1] [INFO] [1772246785.670093855] [px2]: px2: received px3_ready=True
+[px2-1] [INFO] [1772246785.719837885] [px2]: px2: initial center sent via publishState(): X=30.00 Y=30.00
+[px2-1] [INFO] [1772246785.720017146] [px2]: [px2] Starting WATCH→DETECT+TRACK→COOLDOWN state machine.
+[px2-1] [INFO] [1772246788.256024335] [px2]: Camera settings: 1920x1080 @ 5.00 (requested 1920x1080 @ 30.00)
+[px2-1] [INFO] [1772246788.256122890] [px2]: px2: enter DETECT+TRACK mode
+[px2-1] 
+[px2-1] [INFO] [1772246789.827301650] [px2]: yaw_rad=-0.195 | err_deg=-11.15 | servo_x_deg_=25.00
+[px2-1] [INFO] [1772246789.827377689] [px2]: pitch_rad=0.016 | err_deg=0.89 | servo_y_deg_=31.07
+[px2-1] 
+[px2-1] [INFO] [1772246790.149242231] [px2]: yaw_rad=-0.228 | err_deg=-13.08 | servo_x_deg_=20.00
+[px2-1] [INFO] [1772246790.149317397] [px2]: pitch_rad=0.024 | err_deg=1.39 | servo_y_deg_=32.20
+[px2-1] 
+[px2-1] [INFO] [1772246790.393880631] [px2]: yaw_rad=-0.242 | err_deg=-13.85 | servo_x_deg_=15.00
+[px2-1] [INFO] [1772246790.393960971] [px2]: pitch_rad=0.025 | err_deg=1.46 | servo_y_deg_=33.12
+[px2-1] 
+[px2-1] [INFO] [1772246790.639286336] [px2]: yaw_rad=-0.252 | err_deg=-14.43 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246790.639372909] [px2]: pitch_rad=0.022 | err_deg=1.27 | servo_y_deg_=33.76
+[px2-1] 
+[px2-1] [INFO] [1772246791.004045507] [px2]: yaw_rad=-0.235 | err_deg=-13.45 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246791.004163543] [px2]: pitch_rad=-0.015 | err_deg=-0.85 | servo_y_deg_=31.99
+[px2-1] 
+[px2-1] [INFO] [1772246791.601707622] [px2]: yaw_rad=-0.190 | err_deg=-10.87 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246791.601780290] [px2]: pitch_rad=0.094 | err_deg=5.40 | servo_y_deg_=36.99
+[px2-1] 
+[px2-1] [INFO] [1772246792.755538884] [px2]: yaw_rad=-0.138 | err_deg=-7.91 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246792.755616638] [px2]: pitch_rad=0.016 | err_deg=0.89 | servo_y_deg_=34.82
+[px2-1] 
+[px2-1] [INFO] [1772246793.155200074] [px2]: yaw_rad=-0.142 | err_deg=-8.16 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246793.155276723] [px2]: pitch_rad=-0.080 | err_deg=-4.60 | servo_y_deg_=29.82
+[px2-1] 
+[px2-1] [INFO] [1772246793.400528713] [px2]: yaw_rad=-0.146 | err_deg=-8.39 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246793.400617897] [px2]: pitch_rad=-0.099 | err_deg=-5.67 | servo_y_deg_=25.77
+[px2-1] 
+[px2-1] [INFO] [1772246794.563528058] [px2]: yaw_rad=-0.161 | err_deg=-9.23 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246794.563602671] [px2]: pitch_rad=-0.158 | err_deg=-9.04 | servo_y_deg_=20.77
+[px2-1] 
+[px2-1] [INFO] [1772246795.167930868] [px2]: yaw_rad=-0.247 | err_deg=-14.14 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246795.168025788] [px2]: pitch_rad=-0.125 | err_deg=-7.17 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246795.412149235] [px2]: yaw_rad=-0.288 | err_deg=-16.52 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246795.412234617] [px2]: pitch_rad=-0.110 | err_deg=-6.30 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246795.665987232] [px2]: yaw_rad=-0.300 | err_deg=-17.18 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246795.666072730] [px2]: pitch_rad=-0.100 | err_deg=-5.71 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246795.919984575] [px2]: yaw_rad=-0.317 | err_deg=-18.14 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246795.920114543] [px2]: pitch_rad=-0.090 | err_deg=-5.14 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246796.176734205] [px2]: yaw_rad=-0.316 | err_deg=-18.13 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246796.176824914] [px2]: pitch_rad=-0.071 | err_deg=-4.09 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246796.435105102] [px2]: yaw_rad=-0.276 | err_deg=-15.80 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246796.435177555] [px2]: pitch_rad=-0.078 | err_deg=-4.46 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246796.690577627] [px2]: yaw_rad=-0.257 | err_deg=-14.75 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246796.690712712] [px2]: pitch_rad=-0.073 | err_deg=-4.19 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246796.952411774] [px2]: yaw_rad=-0.252 | err_deg=-14.42 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246796.952484452] [px2]: pitch_rad=-0.065 | err_deg=-3.71 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246797.205536522] [px2]: yaw_rad=-0.236 | err_deg=-13.53 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246797.205614596] [px2]: pitch_rad=-0.050 | err_deg=-2.88 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246797.716394705] [px2]: yaw_rad=-0.206 | err_deg=-11.80 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246797.716486202] [px2]: pitch_rad=-0.024 | err_deg=-1.37 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246797.971897554] [px2]: yaw_rad=-0.160 | err_deg=-9.14 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246797.971996841] [px2]: pitch_rad=-0.018 | err_deg=-1.02 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246798.487577354] [px2]: yaw_rad=0.049 | err_deg=2.79 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246798.487667565] [px2]: pitch_rad=-0.005 | err_deg=-0.28 | servo_y_deg_=20.00
+[px2-1] 
+[px2-1] [INFO] [1772246798.735377811] [px2]: yaw_rad=0.089 | err_deg=5.09 | servo_x_deg_=10.00
+[px2-1] [INFO] [1772246798.735468549] [px2]: pitch_rad=0.008 | err_deg=0.44 | servo_y_deg_=20.00
+[px2-1] [INFO] [1772246801.443440517] [px2]: Camera settings: 320x240 @ 5.00 (requested 320x240 @ 2.00)
+[px2-1] [INFO] [1772246801.443532076] [px2]: px2: enter WATCH mode
+^Z
+[24]+  Stopped                 ./run.sh
