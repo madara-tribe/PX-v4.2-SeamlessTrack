@@ -38,7 +38,6 @@ add_executable(${PROJECT_NAME}
   src/inference.cpp 
   src/px3_servo_node.cpp
   src/yolo_inference.cpp
-  src/px_watch_node.cpp
 )
 
 # Ensure dependencies are linked correctly

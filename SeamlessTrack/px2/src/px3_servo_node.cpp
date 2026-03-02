@@ -163,11 +163,14 @@ void TelemetrixSerial::stop_drain_thread()
 Px3ServoNode::Px3ServoNode()
 : Node("px3")
 {
-  // px3 のパラメータ（以前と同名）
-  declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
-  declare_parameter<int>("baudrate", 115200);
-  const auto port = get_parameter("serial_port").as_string();
-  const auto baud = get_parameter("baudrate").as_int();
+  const auto port = declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
+  const auto baud = declare_parameter<int>("baudrate", 115200);
+  x_center_deg_        = declare_parameter<double>("x_center_deg",  90.0);
+  y_center_deg_        = declare_parameter<double>("y_center_deg",  60.0);
+  double x_plus_min = 544;
+  double x_plus_max = 2400;
+  double y_plus_min = 544;
+  double y_plus_max = 2400;
   bool init_ok = false;
 
   try {
@@ -183,9 +186,13 @@ Px3ServoNode::Px3ServoNode()
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
     // attach（連打しない）
-    board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), 544, 2000);
+    board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), x_plus_min, x_plus_max);
+    board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), static_cast<int>(x_center_deg_));
+    RCLCPP_INFO(get_logger(), "x_center_deg=%.3f was sent", x_center_deg_);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
-    board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), 544, 2000);
+    board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), y_plus_min, y_plus_max);
+    board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), static_cast<int>(y_center_deg_));
+    RCLCPP_INFO(get_logger(), "y_center_deg=%.3f was sent", y_center_deg_);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
     init_ok = true;
