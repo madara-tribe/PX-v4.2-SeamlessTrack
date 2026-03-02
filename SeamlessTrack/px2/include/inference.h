@@ -1,56 +1,48 @@
 #ifndef ONNX_INFERENCE_HPP_
 #define ONNX_INFERENCE_HPP_
 
-#include <chrono>
+// --- Standard library (only what this header directly needs) ---
+#include <atomic>
 #include <condition_variable>
 #include <memory>
-#include <string>
-#include <atomic>
-#include <cmath>
 #include <mutex>
-#include <algorithm>
+#include <string>
+#include <thread>   // kept: will be needed when pipeline_thread_ is added (item 1)
 #include <vector>
-#include <thread>
 
-#include <opencv2/opencv.hpp>
+// --- OpenCV (minimal: only types used in member declarations / method signatures) ---
+#include <opencv2/core.hpp>     // cv::Mat, cv::Rect2d, cv::Point2f
+#include <opencv2/videoio.hpp>  // cv::VideoCapture
+#include <opencv2/imgproc.hpp>
+#include <opencv2/imgcodecs.hpp>
+
+// --- ROS2 ---
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
 #include "custom_msgs/msg/abs_result.hpp"
 
-// Root of your package on disk. Adjust if different.
-#define PKG_PATH "/ros2_ws/work/src/px2/"
-
+// --- Project ---
 #include "yolo_inference.h"
-#include "composition_tool.h"
-#include "utils.h"
-
-// Compute yaw error [rad] from two image points using calibration
-static inline double yawErrFromPixels(const cv::Point2f& pt_meas,
-                                      const cv::Point2f& pt_tgt,
-                                      const cv::Mat& K, const cv::Mat& D)
-{
-  std::vector<cv::Point2f> src{pt_meas, pt_tgt}, und;
-  cv::undistortPoints(src, und, K, D, cv::noArray(), cv::noArray());
-  const float dx = und[1].x - und[0].x; // target - meas
-  return std::atan2(dx, 1.0);
-}
-
-static inline double pitchErrFromPixels(const cv::Point2f& pt_meas,
-                                        const cv::Point2f& pt_tgt,
-                                        const cv::Mat& K, const cv::Mat& D)
-{
-  std::vector<cv::Point2f> src{pt_meas, pt_tgt}, und;
-  cv::undistortPoints(src, und, K, D, cv::noArray(), cv::noArray());
-  const float dy = und[1].y - und[0].y; // target - meas
-  return std::atan2(dy, 1.0);
-}
+#include "vision/camera_calibration.hpp"
+#include "vision/thirds_target.hpp"
+#include "control/axis_pd_controller.hpp"
+#include "vision/bbox_geometry.hpp"
+#include "vision/capture_settings.hpp"
+//#include "vision/preprocess_global.hpp"
 
 namespace onnx_inference
 {
+  // instruction 10: constexpr in namespace scope — no macro pollution, type-safe
+static constexpr const char* kPkgPath = "/ros2_ws/work/src/px2/";
+
 class OnnxInferenceNode : public rclcpp::Node
 {
 public:
   explicit OnnxInferenceNode();
+  ~OnnxInferenceNode()
+  {
+    if (pipeline_thread_.joinable()) pipeline_thread_.join();
+  }
 
 private:
   enum class Mode { WATCH, DETECT_TRACK };
@@ -71,10 +63,10 @@ private:
   std::mutex ack_mtx_;
   std::condition_variable ack_cv_;
   bool ack_ready_ = false;
-  bool center_sent_ = true;
+  //bool center_sent_ = false;
 
   // ===== Config / resources =====
-  std::string pkg_path = PKG_PATH;
+  std::string pkg_path = kPkgPath;
   std::string device_path;
   cv::VideoCapture cap_;
   std::unique_ptr<YoloDetect> yolo_;
@@ -82,6 +74,7 @@ private:
   // ===== Flow / state =====
   std::atomic<bool> px3_ready_{false};
   bool started_ = false;
+  std::thread pipeline_thread_;  // dedicated pipeline thread (item 1)
   Mode mode_{Mode::WATCH};
 
   // Camera settings
@@ -106,34 +99,39 @@ private:
   // Servo state
   double  servo_x_deg_ = 90;
   double  servo_y_deg_ = 90;
-  double Xcenter_deg = 90.0;
-  double Ycenter_deg = 60.0;
+  double x_center_deg_ = 90.0;
+  double y_center_deg_ = 60.0;
   double y_max_ = 90.0;
   double y_min_ = 20.0;
   double x_max_ = 90.0;
   double x_min_ = 20.0;
 
+  // Axis PD controllers (Plan 4)
+  control::AxisPdController yaw_axis_;
+  control::AxisPdController pitch_axis_;
+  vision::CameraCalib calib_;
+
   // ===== Control params =====
   int    lost_max_frames_ = 15;
   bool   save_frames_ = false;
-  ThirdsTarget thirds_target_ = ::ThirdsTarget::CENTER;
+  vision::thirds::ThirdsTarget thirds_target_ = vision::thirds::ThirdsTarget::CENTER;
   bool preproc_enable_{false};
   double target_x = -1;
   double target_y = -1;
 
   // yaw pitch deg
-  double yaw_deg_ = 0.0;
-  double prev_yawerr_deg_ = 0.0;
-  double pitch_deg_ = 0.0;
-  double prev_pitch_err_deg_ = 0.0;
+  static constexpr double kMinBoxArea   = 1.0;   // minimum valid detection area (px^2)
+  static constexpr double kTargetYRatio = 0.5;   // vertical target position ratio (center)
+  static constexpr int    kAckTimeoutMs = 10;     // px3 ACK wait timeout [ms]
   const double MAX_STEP = 5.0;
-  double Ke_gain = 0.6;
-  double Kd_gain = 0.6;
-  double Ke_picth_gain = 0.6;
-  double Kd_pitch_gain = 0.6;
+  double kp_yaw_   = 0.6;
+  double kd_yaw_   = 0.6;
+  double kp_pitch_ = 0.6;
+  double kd_pitch_ = 0.6;
 
   // ===== Main pipeline =====
-  void callbackInference();
+  void callbackInference();   // timer cb: fires once, spawns pipeline_thread_
+  void runPipelineLoop();     // blocking loop running in pipeline_thread_
 
   // helpers
   bool applyCameraSettings(int width, int height, double fps);
@@ -144,8 +142,8 @@ private:
 
   // servo publish / ack
   bool wait_for_ack_ms(int timeout_ms);
-  void ComputeYawDeg(const cv::Rect2d& box);
-  void ComputePicthDeg(const cv::Rect2d& box);
+  void computeYawDeg(const cv::Rect2d& box);
+  void computePitchDeg(const cv::Rect2d& box);
   void publishState(float yaw_deg, float pitch_deg);
 
   // debug
