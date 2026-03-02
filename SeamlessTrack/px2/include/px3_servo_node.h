@@ -64,7 +64,8 @@ private:
 
 private:
   std::unique_ptr<TelemetrixSerial> board_;
-
+  double x_center_deg_ = 90.0;
+  double y_center_deg_ = 60.0;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ready_pub_;
   rclcpp::Publisher<std_msgs::msg::Bool>::SharedPtr ack_pub_;
   rclcpp::Subscription<custom_msgs::msg::AbsResult>::SharedPtr sub_;

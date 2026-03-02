@@ -2,47 +2,20 @@
 #include "px3_servo_node.h"  
 #include "px_watch_node.h"  
 
-#define ONNX_YOLO_PATH "/weights/yolov7Tiny_640_640.onnx"
+// Headers used in this .cpp but no longer in inference.h
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <filesystem>
+
 #define YOLO_INPUT_H 640
 #define YOLO_INPUT_W 640
-#define ARK_TIME 10
-#define CALIB_YAML_PATH "/weights/calib_result.yaml"
+#define ONNX_YOLO_PATH  "weights/yolov7Tiny_640_640.onnx"
+#define CALIB_YAML_PATH "weights/calib_result.yaml"
 
 using namespace std::chrono_literals;
-
-// ========================= Calibration state (file-scope) ======================
-static cv::Mat gK, gD;
-static bool g_calib_loaded = false;
-static int  g_calib_w = 0, g_calib_h = 0;
-
-static bool loadCalibrationFile(const std::string& yaml_path, int runtime_w, int runtime_h)
-{
-  cv::FileStorage fs(yaml_path, cv::FileStorage::READ);
-  if (!fs.isOpened()) return false;
-
-  cv::Mat K, D;
-  fs["camera_matrix"] >> K;
-  fs["dist_coeffs"]   >> D;
-  fs["image_width"]   >> g_calib_w;
-  fs["image_height"]  >> g_calib_h;
-  fs.release();
-
-  if (K.empty() || D.empty() || g_calib_w <= 0 || g_calib_h <= 0) return false;
-
-  // scale intrinsics to runtime size
-  const double sx = double(runtime_w) / double(g_calib_w);
-  const double sy = double(runtime_h) / double(g_calib_h);
-  cv::Mat Ks = K.clone();
-  Ks.at<double>(0,0) *= sx;   // fx
-  Ks.at<double>(1,1) *= sy;   // fy
-  Ks.at<double>(0,2) *= sx;   // cx
-  Ks.at<double>(1,2) *= sy;   // cy
-
-  gK = Ks;
-  gD = D.clone();
-  g_calib_loaded = true;
-  return true;
-}
 
 namespace onnx_inference
 {
@@ -51,62 +24,56 @@ OnnxInferenceNode::OnnxInferenceNode()
 : Node("px2")
 {
   // -------------------- parameters --------------------
-  declare_parameter<std::string>("device_path", "/dev/video0");
+  device_path          = declare_parameter<std::string>("device_path", "/dev/video0");
 
   // mode parameters
-  declare_parameter<int>("watch_width", 320);
-  declare_parameter<int>("watch_height", 240);
-  declare_parameter<double>("watch_fps", 2.0);
+  watch_width_         = declare_parameter<int>   ("watch_width",  320);
+  watch_height_        = declare_parameter<int>   ("watch_height", 240);
+  watch_fps_           = declare_parameter<double>("watch_fps",    2.0);
 
-  declare_parameter<int>("active_width", 1920);
-  declare_parameter<int>("active_height", 1080);
-  declare_parameter<double>("active_fps", 30.0);
+  active_width_        = declare_parameter<int>   ("active_width",  1920);
+  active_height_       = declare_parameter<int>   ("active_height", 1080);
+  active_fps_          = declare_parameter<double>("active_fps",    30.0);
 
   // motion detection
-  declare_parameter<int>("motion_diff_thresh", 25);
-  declare_parameter<double>("motion_ratio_thresh", 0.01);
-  declare_parameter<int>("motion_min_frames", 2);
+  motion_diff_thresh_  = declare_parameter<int>   ("motion_diff_thresh",  25);
+  motion_ratio_thresh_ = declare_parameter<double>("motion_ratio_thresh", 0.01);
+  motion_min_frames_   = declare_parameter<int>   ("motion_min_frames",   2);
 
   // cooldown
-  declare_parameter<int>("lost_max_frames", 15);
+  lost_max_frames_     = declare_parameter<int>("lost_max_frames", 15);
 
   // misc
-  declare_parameter<bool>("save_frames", false);
-  declare_parameter<std::string>("thirds_target_", "center");
-  declare_parameter<bool>("preprocess_enable", true);
-  declare_parameter<double>("xmax", 180.0);
-  declare_parameter<double>("xmin", 0.0);
-  declare_parameter<double>("ymax", 90.0);
-  declare_parameter<double>("ymin", 20.0);
-  declare_parameter<double>("Xcenter_deg", 90.0);
-  declare_parameter<double>("Ycenter_deg", 60.0);
+  save_frames_         = declare_parameter<bool>       ("save_frames",       false);
+  thirds_target_       = vision::thirds::parseThirdsTarget(
+                           declare_parameter<std::string>("thirds_target", "center"));
+  preproc_enable_      = declare_parameter<bool>       ("preprocess_enable", true);
 
-  device_path       = get_parameter("device_path").as_string();
+  x_max_               = declare_parameter<double>("xmax",        180.0);
+  x_min_               = declare_parameter<double>("xmin",          0.0);
+  y_max_               = declare_parameter<double>("ymax",         90.0);
+  y_min_               = declare_parameter<double>("ymin",         20.0);
+  x_center_deg_        = declare_parameter<double>("x_center_deg",  90.0);
+  y_center_deg_        = declare_parameter<double>("y_center_deg",  60.0);
 
-  watch_width_      = get_parameter("watch_width").as_int();
-  watch_height_     = get_parameter("watch_height").as_int();
-  watch_fps_        = get_parameter("watch_fps").as_double();
+  // -------------------- axis controller init --------------------
+  yaw_axis_.Kp           = kp_yaw_;
+  yaw_axis_.Kd           = kd_yaw_;
+  yaw_axis_.max_step_deg = MAX_STEP;
+  yaw_axis_.center_deg   = x_center_deg_;
+  yaw_axis_.min_deg      = x_min_;
+  yaw_axis_.max_deg      = x_max_;
+  yaw_axis_.validate("yaw_axis");   // ← パラメータ検証
+  yaw_axis_.reset(0.0);
 
-  active_width_     = get_parameter("active_width").as_int();
-  active_height_    = get_parameter("active_height").as_int();
-  active_fps_       = get_parameter("active_fps").as_double();
-
-  motion_diff_thresh_  = get_parameter("motion_diff_thresh").as_int();
-  motion_ratio_thresh_ = get_parameter("motion_ratio_thresh").as_double();
-  motion_min_frames_   = get_parameter("motion_min_frames").as_int();
-
-  lost_max_frames_  = get_parameter("lost_max_frames").as_int();
-
-  save_frames_      = get_parameter("save_frames").as_bool();
-  thirds_target_    = parseThirdsTarget(get_parameter("thirds_target_").as_string());
-  preproc_enable_   = get_parameter("preprocess_enable").as_bool();
-
-  x_max_            = get_parameter("xmax").as_double();
-  x_min_            = get_parameter("xmin").as_double();
-  y_max_            = get_parameter("ymax").as_double();
-  y_min_            = get_parameter("ymin").as_double();
-  Xcenter_deg       = get_parameter("Xcenter_deg").as_double();
-  Ycenter_deg       = get_parameter("Ycenter_deg").as_double();
+  pitch_axis_.Kp           = kp_pitch_;
+  pitch_axis_.Kd           = kd_pitch_;
+  pitch_axis_.max_step_deg = MAX_STEP;
+  pitch_axis_.center_deg   = y_center_deg_;
+  pitch_axis_.min_deg      = y_min_;
+  pitch_axis_.max_deg      = y_max_;
+  pitch_axis_.validate("pitch_axis");  // ← パラメータ検証
+  pitch_axis_.reset(0.0);
 
   // -------------------- publishers/subscribers --------------------
   {
@@ -170,10 +137,10 @@ OnnxInferenceNode::OnnxInferenceNode()
   mode_ = Mode::WATCH;
 
   // -------------------- calibration + model --------------------
-  if (loadCalibrationFile(pkg_path + CALIB_YAML_PATH, active_width_, active_height_)) {
+  if (vision::loadCalibrationFile(pkg_path + CALIB_YAML_PATH, active_width_, active_height_, calib_)) {
     RCLCPP_INFO(get_logger(),
       "Loaded calibration: (calib %dx%d -> active %dx%d)",
-      g_calib_w, g_calib_h, active_width_, active_height_);
+      calib_.calib_w, calib_.calib_h, active_width_, active_height_);
   } else {
     RCLCPP_WARN(get_logger(), "Calibration not loaded.");
     throw std::runtime_error("Calibration not loaded");
@@ -187,17 +154,7 @@ OnnxInferenceNode::OnnxInferenceNode()
 
 bool OnnxInferenceNode::applyCameraSettings(int width, int height, double fps)
 {
-  if (fps > 0.0) cap_.set(cv::CAP_PROP_FPS, fps);
-  if (width > 0) cap_.set(cv::CAP_PROP_FRAME_WIDTH, width);
-  if (height > 0) cap_.set(cv::CAP_PROP_FRAME_HEIGHT, height);
-
-  const int rw = static_cast<int>(cap_.get(cv::CAP_PROP_FRAME_WIDTH));
-  const int rh = static_cast<int>(cap_.get(cv::CAP_PROP_FRAME_HEIGHT));
-  const double rfps = cap_.get(cv::CAP_PROP_FPS);
-
-  RCLCPP_INFO(get_logger(), "Camera settings: %dx%d @ %.2f (requested %dx%d @ %.2f)",
-              rw, rh, rfps, width, height, fps);
-  return true;
+  return vision::capture::applyCameraSettingsToCap(cap_, get_logger(), width, height, fps);
 }
 
 bool OnnxInferenceNode::detectMotionByFrameDiff(const cv::Mat& frame_bgr)
@@ -254,6 +211,9 @@ void OnnxInferenceNode::enterDetectTrackMode()
 {
   mode_ = Mode::DETECT_TRACK;
   no_det_frames_ = 0;
+  
+  yaw_axis_.reset(0.0);
+  pitch_axis_.reset(0.0);
 
   applyCameraSettings(active_width_, active_height_, active_fps_);
   publishWakeup(true);
@@ -268,53 +228,35 @@ bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
       lk, std::chrono::milliseconds(timeout_ms),
       [this]{ return ack_ready_; });
 }
-void OnnxInferenceNode::ComputeYawDeg(const cv::Rect2d& box){
-  /*
-  - Using past data (prev_err_deg_) helps avoid servo jitter and sudden jumps.
-  - ke_gain : gain parameter for err_deg
-  - Kd_gain : gain parameter for d_err_deg
-  */
-  const double cx = box.x + 0.5 * box.width;
-  const double cy = box.y + 0.5 * box.height;
-  target_x = thirdsX(active_width_, thirds_target_, cx);
-  const cv::Point2f p_meas((float)cx,       (float)cy);
-  const cv::Point2f p_tgt ((float)target_x, (float)cy);
-  const double yaw_rad = yawErrFromPixels(p_meas, p_tgt, gK, gD);
-  double err = yaw_rad;
-  double err_deg = err * 180.0 / M_PI;  
-  double d_err_deg = err_deg - prev_yawerr_deg_; 
-  double delta_deg = Ke_gain * err_deg + Kd_gain * d_err_deg;
-  delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
-  yaw_deg_ += delta_deg;
-  double servo = Xcenter_deg + yaw_deg_;
-  servo_x_deg_ = std::clamp(servo, x_min_, x_max_);
-  prev_yawerr_deg_ = err_deg;
-  RCLCPP_INFO(this->get_logger(),
-    "yaw_rad=%.3f | err_deg=%.2f | prev_err_deg_=%.2f | servo_x_deg_=%.2f",
-    yaw_rad, err_deg, prev_yawerr_deg_, servo_x_deg_);
+
+void OnnxInferenceNode::computeYawDeg(const cv::Rect2d& box){
+  
+  const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
+  target_x = vision::thirds::thirdsX(active_width_, thirds_target_, p_meas.x);
+  const cv::Point2f p_tgt((float)target_x, p_meas.y);
+
+  const double yaw_rad = control::yawErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
+  servo_x_deg_ = yaw_axis_.updateFromErrorRad(yaw_rad);
+
+  RCLCPP_INFO(get_logger(),
+    "yaw_rad=%.3f | err_deg=%.2f | servo_x_deg_=%.2f",
+    yaw_rad, yaw_axis_.prev_err_deg, servo_x_deg_);
 }
-void OnnxInferenceNode::ComputePicthDeg(const cv::Rect2d& box){
-  const double cx = box.x + 0.5 * box.width;
-  const double cy = box.y + 0.5 * box.height;
-  const double target_y = active_height_ / 2.0;
 
-  const cv::Point2f p_meas((float)cx,       (float)cy);
-  const cv::Point2f p_tgt ((float)cx, (float)target_y);
-  const double pitch_rad = pitchErrFromPixels(p_meas, p_tgt, gK, gD);
+void OnnxInferenceNode::computePitchDeg(const cv::Rect2d& box)
+{
+  const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
+  const double target_y_local = active_height_ * kTargetYRatio;
+  target_y = target_y_local;
 
-  double err      = pitch_rad;
-  double err_deg  = err * 180.0 / M_PI;
-  double d_err_deg = err_deg - prev_pitch_err_deg_;
-  double delta_deg = Ke_picth_gain * err_deg + Kd_pitch_gain * d_err_deg;
-  delta_deg = std::clamp(delta_deg, -MAX_STEP, MAX_STEP);
+  const cv::Point2f p_tgt(p_meas.x, (float)target_y_local);
 
-  pitch_deg_ += delta_deg;
-  double servo = Ycenter_deg + pitch_deg_;
-  servo_y_deg_ = std::clamp(servo, y_min_, y_max_);
-  prev_pitch_err_deg_ = err_deg;
-  RCLCPP_INFO(this->get_logger(),
-    "pitch_rad=%.3f | err_deg=%.2f | prev_pitch_err_deg_=%.2f | servo_y_deg_=%.2f",
-    pitch_rad, err_deg, prev_pitch_err_deg_, servo_y_deg_);
+  const double pitch_rad = control::pitchErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
+  servo_y_deg_ = pitch_axis_.updateFromErrorRad(pitch_rad);
+
+  RCLCPP_INFO(get_logger(),
+    "pitch_rad=%.3f | err_deg=%.2f | servo_y_deg_=%.2f",
+    pitch_rad, pitch_axis_.prev_err_deg, servo_y_deg_);
 }
 
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
@@ -323,17 +265,18 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                                   const std::string& name_prefix)
 {
   if (!save_frames_) return;
-  if (roi_img.area() < 1.0) return; // avoid disk spam
+  if (roi_img.area() < kMinBoxArea) return; // avoid disk spam
 
   cv::Mat vis = frame.clone();
-  drawThirdsOverlayXY(vis,
+  vision::thirds::drawThirdsOverlayXY(vis,
                       (target_x >= 0 ? static_cast<int>(std::lround(target_x)) : -1),
                       (target_y >= 0 ? static_cast<int>(std::lround(target_y)) : -1),
                       /*grid*/ {0,255,255}, /*x_color*/ {0,0,255}, /*y_color*/ {255,0,255});
   cv::rectangle(vis, roi_img, {0,255,0}, 2);
 
-  const std::string out = pkg_path + "data/" + name_prefix + std::to_string(frame_id) + ".png";
-  cv::imwrite(out, vis);
+  const std::filesystem::path out =
+  std::filesystem::path(pkg_path) / "data" / (name_prefix + std::to_string(frame_id) + ".png");
+  cv::imwrite(out.string(), vis);
 }
 
 void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
@@ -347,10 +290,13 @@ void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
   custom_msgs::msg::AbsResult m;
   m.x_angle = yaw_deg;
   m.y_angle = pitch_deg;
+  RCLCPP_INFO(this->get_logger(),
+      "px2: sent angle in publishState(): X=%.2f Y=%.2f",
+      m.x_angle, m.y_angle);
   pub_abs_->publish(m);
 
   // do not block forever; treat ACK as flow control / health check
-  if (!wait_for_ack_ms(ARK_TIME)) {
+  if (!wait_for_ack_ms(kAckTimeoutMs)) {
     RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
   }
 }
@@ -360,13 +306,22 @@ void OnnxInferenceNode::callbackInference()
   if (started_) return;
   started_ = true;
 
-  if (center_sent_) {
-    publishState(static_cast<float>(Xcenter_deg), static_cast<float>(Ycenter_deg));
+  /*
+  if (!center_sent_) {
+    publishState(static_cast<float>(x_center_deg_), static_cast<float>(y_center_deg_));
     center_sent_ = true;
     RCLCPP_INFO(this->get_logger(),
       "px2: initial center sent via publishState(): X=%.2f Y=%.2f",
-      Xcenter_deg, Ycenter_deg);
+      x_center_deg_, y_center_deg_);
   }
+  */  
+  // Spawn dedicated thread so the executor thread is not blocked
+  pipeline_thread_ = std::thread(&OnnxInferenceNode::runPipelineLoop, this);
+}
+
+
+void OnnxInferenceNode::runPipelineLoop()
+{
   RCLCPP_INFO(get_logger(), "[px2] Starting WATCH→DETECT+TRACK→COOLDOWN state machine.");
 
   int frame_id = 0;
@@ -398,22 +353,22 @@ void OnnxInferenceNode::callbackInference()
     }
 
     // ===== DETECT+TRACK =====
-    if (preproc_enable_) {
-      applyGlobalPreproc(frame, gamma_all, clahe_all, sharp_all, frame);
-    }
+    //if (preproc_enable_) {
+    //  vision::preproc::applyGlobalPreproc(frame, gamma_all, clahe_all, sharp_all, frame);
+    //}
 
     const cv::Size imsz = frame.size();
     cv::Mat inputImage = yolo_->preprocess(frame, YOLO_INPUT_H, YOLO_INPUT_W);
     std::vector<Ort::Value> outputTensors = yolo_->RunInference(inputImage);
     std::vector<Result> results = yolo_->postprocess(imsz, outputTensors);
 
-    cv::Rect2d box = findBiggestBBox(results);
+    cv::Rect2d box = vision::bbox::findBiggestBBox(results);
 
-    if (box.area() >= 1.0) {
+    if (box.area() >= kMinBoxArea) {
       no_det_frames_ = 0;
-
-      ComputeYawDeg(box);
-      ComputePicthDeg(box);
+      
+      computeYawDeg(box);
+      computePitchDeg(box);
       publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_");
     } else {
