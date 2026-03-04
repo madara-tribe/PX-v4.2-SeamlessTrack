@@ -9,6 +9,21 @@
 #include <string>
 #include <thread>   // kept: will be needed when pipeline_thread_ is added (item 1)
 #include <vector>
+#include <filesystem>
+
+// --- OpenCV (minimal: only types used in member declarations / method signatures) ---
+#include <opencv2/core.hpp>     // cv::Mat, cv::Rect2d, cv::Point2f
+#include <opencv2/videoio.hpp>  // cv::VideoCaptur#ifndef ONNX_INFERENCE_HPP_
+#define ONNX_INFERENCE_HPP_
+
+// --- Standard library (only what this header directly needs) ---
+#include <atomic>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>   // kept: will be needed when pipeline_thread_ is added (item 1)
+#include <vector>
 
 // --- OpenCV (minimal: only types used in member declarations / method signatures) ---
 #include <opencv2/core.hpp>     // cv::Mat, cv::Rect2d, cv::Point2f
@@ -129,6 +144,12 @@ private:
   double kp_pitch_ = 0.6;
   double kd_pitch_ = 0.6;
 
+  // add new
+  bool   record_video_ = false;   // ★ 追加: 動画録画フラグ
+  // ★ 追加: VideoWriter 関連メンバ
+  cv::VideoWriter video_writer_;
+  bool        video_open_        = false;
+  std::filesystem::path current_video_path_;
   // ===== Main pipeline =====
   void callbackInference();   // timer cb: fires once, spawns pipeline_thread_
   void runPipelineLoop();     // blocking loop running in pipeline_thread_
@@ -151,6 +172,8 @@ private:
                                  const cv::Rect2d& roi_img,
                                  int frame_id,
                                  const std::string& name_prefix);
+  void recordVideoFrameIfNeeded(const cv::Mat& frame,   // ★ 追加
+                              const cv::Rect2d& roi_img);
 };
 
 }  // namespace onnx_inference
