@@ -45,6 +45,8 @@ OnnxInferenceNode::OnnxInferenceNode()
 
   // misc
   save_frames_         = declare_parameter<bool>       ("save_frames",       false);
+  record_video_ = declare_parameter<bool>("record_video",  false); // ★ 追加
+
   thirds_target_       = vision::thirds::parseThirdsTarget(
                            declare_parameter<std::string>("thirds_target", "center"));
   preproc_enable_      = declare_parameter<bool>       ("preprocess_enable", true);
@@ -55,7 +57,7 @@ OnnxInferenceNode::OnnxInferenceNode()
   y_min_               = declare_parameter<double>("ymin",         20.0);
   x_center_deg_        = declare_parameter<double>("x_center_deg",  90.0);
   y_center_deg_        = declare_parameter<double>("y_center_deg",  60.0);
-
+  
   // -------------------- axis controller init --------------------
   yaw_axis_.Kp           = kp_yaw_;
   yaw_axis_.Kd           = kd_yaw_;
@@ -201,6 +203,13 @@ void OnnxInferenceNode::enterWatchMode()
   motion_streak_ = 0;
   prev_watch_gray_.release();
 
+  // ★ 追加: 録画中なら VideoWriter を閉じる
+  if (video_open_) {
+    video_writer_.release();
+    video_open_ = false;
+    RCLCPP_INFO(get_logger(), "Recording saved: %s", current_video_path_.c_str());
+  }
+
   applyCameraSettings(watch_width_, watch_height_, watch_fps_);
   publishWakeup(false);
 
@@ -217,7 +226,25 @@ void OnnxInferenceNode::enterDetectTrackMode()
 
   applyCameraSettings(active_width_, active_height_, active_fps_);
   publishWakeup(true);
+  // ★ 追加: record_video_ が有効な場合、VideoWriter を開く
+  if (record_video_) {
+    auto now = std::chrono::system_clock::now();
+    auto t   = std::chrono::system_clock::to_time_t(now);
+    std::ostringstream ss;
+    ss << std::put_time(std::localtime(&t), "%Y%m%d_%H%M%S");
+    current_video_path_ =
+      std::filesystem::path(pkg_path) / "data" / ("detect_" + ss.str() + ".mp4");
 
+    const int fourcc = cv::VideoWriter::fourcc('m','p','4','v');
+    video_writer_.open(current_video_path_, fourcc, active_fps_,
+                       cv::Size(active_width_, active_height_));
+    video_open_ = video_writer_.isOpened();
+
+    if (!video_open_)
+      RCLCPP_WARN(get_logger(), "VideoWriter open failed: %s", current_video_path_.c_str());
+    else
+      RCLCPP_INFO(get_logger(), "Recording started: %s", current_video_path_.c_str());
+  }
   RCLCPP_INFO(get_logger(), "px2: enter DETECT+TRACK mode");
 }
 
@@ -264,19 +291,43 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                                   int frame_id,
                                                   const std::string& name_prefix)
 {
-  if (!save_frames_) return;
-  if (roi_img.area() < kMinBoxArea) return; // avoid disk spam
+  if (save_frames_) {
+    // --- 従来の画像保存 ---
+    if (roi_img.area() < kMinBoxArea) return;
+
+    cv::Mat vis = frame.clone();
+    vision::thirds::drawThirdsOverlayXY(vis,
+        (target_x >= 0 ? static_cast<int>(std::lround(target_x)) : -1),
+        (target_y >= 0 ? static_cast<int>(std::lround(target_y)) : -1),
+        {0,255,255}, {0,0,255}, {255,0,255});
+    cv::rectangle(vis, roi_img, {0,255,0}, 2);
+
+    const std::filesystem::path out =
+    std::filesystem::path(pkg_path) / "data" / (name_prefix + std::to_string(frame_id) + ".png");
+    cv::imwrite(out.string(), vis);
+  } else if (record_video_) {
+    // --- ★ 新規: 動画録画専用関数に委譲 ---
+    recordVideoFrameIfNeeded(frame, roi_img);
+  }
+}
+
+void OnnxInferenceNode::recordVideoFrameIfNeeded(const cv::Mat& frame,
+                                                 const cv::Rect2d& roi_img)
+{
+  if (!video_open_) return;
 
   cv::Mat vis = frame.clone();
   vision::thirds::drawThirdsOverlayXY(vis,
-                      (target_x >= 0 ? static_cast<int>(std::lround(target_x)) : -1),
-                      (target_y >= 0 ? static_cast<int>(std::lround(target_y)) : -1),
-                      /*grid*/ {0,255,255}, /*x_color*/ {0,0,255}, /*y_color*/ {255,0,255});
-  cv::rectangle(vis, roi_img, {0,255,0}, 2);
+      (target_x >= 0 ? static_cast<int>(std::lround(target_x)) : -1),
+      (target_y >= 0 ? static_cast<int>(std::lround(target_y)) : -1),
+      {0,255,255}, {0,0,255}, {255,0,255});
 
-  const std::filesystem::path out =
-  std::filesystem::path(pkg_path) / "data" / (name_prefix + std::to_string(frame_id) + ".png");
-  cv::imwrite(out.string(), vis);
+  // roi_img が有効な場合のみ矩形を描画 (kMinBoxArea 未満でも録画は継続)
+  if (roi_img.area() >= kMinBoxArea) {
+    cv::rectangle(vis, roi_img, {0,255,0}, 2);
+  }
+
+  video_writer_.write(vis);
 }
 
 void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
@@ -306,15 +357,6 @@ void OnnxInferenceNode::callbackInference()
   if (started_) return;
   started_ = true;
 
-  /*
-  if (!center_sent_) {
-    publishState(static_cast<float>(x_center_deg_), static_cast<float>(y_center_deg_));
-    center_sent_ = true;
-    RCLCPP_INFO(this->get_logger(),
-      "px2: initial center sent via publishState(): X=%.2f Y=%.2f",
-      x_center_deg_, y_center_deg_);
-  }
-  */  
   // Spawn dedicated thread so the executor thread is not blocked
   pipeline_thread_ = std::thread(&OnnxInferenceNode::runPipelineLoop, this);
 }

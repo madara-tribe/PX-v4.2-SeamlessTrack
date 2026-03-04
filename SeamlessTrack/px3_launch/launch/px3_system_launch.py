@@ -33,6 +33,8 @@ def generate_launch_description():
     # ABS control only
     arg_lost     = DeclareLaunchArgument("lost_max_frames", default_value="15")
     arg_save     = DeclareLaunchArgument("save_frames",     default_value="false")
+    arg_record_save     = DeclareLaunchArgument("record_video",     default_value="false")
+    
     arg_xmax     = DeclareLaunchArgument("xmax", default_value="350.0")
     arg_xmin     = DeclareLaunchArgument("xmin", default_value="0.0")
     arg_ymax     = DeclareLaunchArgument("ymax", default_value="90.0")
@@ -62,6 +64,7 @@ def generate_launch_description():
             "device_path":     LaunchConfiguration("camera_path"),
             "lost_max_frames": ParameterValue(LaunchConfiguration("lost_max_frames"), value_type=int),
             "save_frames":     ParameterValue(LaunchConfiguration("save_frames"),     value_type=bool),
+            "record_video":     ParameterValue(LaunchConfiguration("record_video"),     value_type=bool),
             "thirds_target":  LaunchConfiguration("thirds_target"),
             "preprocess_enable": ParameterValue(LaunchConfiguration("preprocess_enable"), value_type=bool),
             "xmax": ParameterValue(LaunchConfiguration("xmax"), value_type=float),
@@ -101,7 +104,7 @@ def generate_launch_description():
         arg_diff_th, arg_ratio_th, arg_min_fr,
 
         # px2 params
-        arg_lost, arg_save, arg_thirds, arg_prepro_use,
+        arg_lost, arg_save, arg_record_save, arg_thirds, arg_prepro_use,
         arg_xmax, arg_xmin, arg_ymax, arg_ymin,
         arg_x_center_deg, arg_y_center_deg,
 
