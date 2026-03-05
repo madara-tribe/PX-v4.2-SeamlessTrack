@@ -10,6 +10,7 @@
 #include <thread>   // kept: will be needed when pipeline_thread_ is added (item 1)
 #include <vector>
 #include <filesystem>
+#include <fstream> 
 
 // --- OpenCV (minimal: only types used in member declarations / method signatures) ---
 #include <opencv2/core.hpp>     // cv::Mat, cv::Rect2d, cv::Point2f
@@ -150,6 +151,12 @@ private:
   cv::VideoWriter video_writer_;
   bool        video_open_        = false;
   std::filesystem::path current_video_path_;
+  // ★ 追加: CSV評価ログ
+  std::ofstream         csv_writer_;
+  bool                  csv_open_  = false;
+  std::filesystem::path current_csv_path_;
+  int64_t               detect_start_time_ms_ = 0;  // detect mode開始時刻
+
   // ===== Main pipeline =====
   void callbackInference();   // timer cb: fires once, spawns pipeline_thread_
   void runPipelineLoop();     // blocking loop running in pipeline_thread_
@@ -172,8 +179,11 @@ private:
                                  const cv::Rect2d& roi_img,
                                  int frame_id,
                                  const std::string& name_prefix);
-  void recordVideoFrameIfNeeded(const cv::Mat& frame,   // ★ 追加
+  // helpers に追加
+  void recordVideoFrameIfNeeded(const cv::Mat& frame,
                               const cv::Rect2d& roi_img);
+  void writeEvalLog(int frame_id, bool detected,          // ★ 追加
+                  double bbox_cx, double bbox_cy);
 };
 
 }  // namespace onnx_inference

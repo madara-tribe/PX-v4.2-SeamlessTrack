@@ -203,16 +203,21 @@ void OnnxInferenceNode::enterWatchMode()
   motion_streak_ = 0;
   prev_watch_gray_.release();
 
-  // ★ 追加: 録画中なら VideoWriter を閉じる
   if (video_open_) {
     video_writer_.release();
     video_open_ = false;
-    RCLCPP_INFO(get_logger(), "Recording saved: %s", current_video_path_.c_str());
+    RCLCPP_INFO(get_logger(), "Video saved: %s", current_video_path_.c_str());
+  }
+
+  // ★ 追加: CSV を閉じる
+  if (csv_open_) {
+    csv_writer_.close();
+    csv_open_ = false;
+    RCLCPP_INFO(get_logger(), "CSV saved: %s", current_csv_path_.c_str());
   }
 
   applyCameraSettings(watch_width_, watch_height_, watch_fps_);
   publishWakeup(false);
-
   RCLCPP_INFO(get_logger(), "px2: enter WATCH mode");
 }
 
@@ -220,33 +225,59 @@ void OnnxInferenceNode::enterDetectTrackMode()
 {
   mode_ = Mode::DETECT_TRACK;
   no_det_frames_ = 0;
-  
   yaw_axis_.reset(0.0);
   pitch_axis_.reset(0.0);
 
   applyCameraSettings(active_width_, active_height_, active_fps_);
   publishWakeup(true);
-  // ★ 追加: record_video_ が有効な場合、VideoWriter を開く
+
   if (record_video_) {
     auto now = std::chrono::system_clock::now();
     auto t   = std::chrono::system_clock::to_time_t(now);
     std::ostringstream ss;
     ss << std::put_time(std::localtime(&t), "%Y%m%d_%H%M%S");
-    current_video_path_ =
-      std::filesystem::path(pkg_path) / "data" / ("detect_" + ss.str() + ".mp4");
+    const std::string stem = "detect_" + ss.str();
 
+    // --- 動画 ---
+    current_video_path_ =
+      std::filesystem::path(pkg_path) / "data" / (stem + ".mp4");
     const int fourcc = cv::VideoWriter::fourcc('m','p','4','v');
-    video_writer_.open(current_video_path_, fourcc, active_fps_,
+    video_writer_.open(current_video_path_.string(), fourcc, active_fps_,
                        cv::Size(active_width_, active_height_));
     video_open_ = video_writer_.isOpened();
 
+    // --- ★ CSV ---
+    current_csv_path_ =
+      std::filesystem::path(pkg_path) / "data" / (stem + ".csv");
+    csv_writer_.open(current_csv_path_.string());
+    if (csv_writer_.is_open()) {
+      // ヘッダ書き込み
+      csv_writer_ << "frame_id,timestamp_ms,detected,"
+                  << "bbox_cx,bbox_cy,img_cx,img_cy,"
+                  << "distance_px,norm_distance,"
+                  << "servo_x_deg,servo_y_deg\n";
+      csv_open_ = true;
+
+      // detect mode 開始時刻を記録
+      detect_start_time_ms_ =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+          now.time_since_epoch()).count();
+    } else {
+      RCLCPP_WARN(get_logger(), "CSV open failed: %s",
+                  current_csv_path_.c_str());
+    }
+
     if (!video_open_)
-      RCLCPP_WARN(get_logger(), "VideoWriter open failed: %s", current_video_path_.c_str());
+      RCLCPP_WARN(get_logger(), "VideoWriter open failed: %s",
+                  current_video_path_.c_str());
     else
-      RCLCPP_INFO(get_logger(), "Recording started: %s", current_video_path_.c_str());
+      RCLCPP_INFO(get_logger(), "Recording started: %s",
+                  current_video_path_.c_str());
   }
+
   RCLCPP_INFO(get_logger(), "px2: enter DETECT+TRACK mode");
 }
+
 
 bool OnnxInferenceNode::wait_for_ack_ms(int timeout_ms)
 {
@@ -322,13 +353,54 @@ void OnnxInferenceNode::recordVideoFrameIfNeeded(const cv::Mat& frame,
       (target_y >= 0 ? static_cast<int>(std::lround(target_y)) : -1),
       {0,255,255}, {0,0,255}, {255,0,255});
 
-  // roi_img が有効な場合のみ矩形を描画 (kMinBoxArea 未満でも録画は継続)
   if (roi_img.area() >= kMinBoxArea) {
     cv::rectangle(vis, roi_img, {0,255,0}, 2);
   }
 
   video_writer_.write(vis);
+
+  // ★ CSV: bbox中心を渡す (detected=true)
+  const cv::Point2f bc = vision::bbox::bboxCenter(roi_img);
+  writeEvalLog(/* frame_id は呼び出し元から渡す必要があるため後述 */
+               0, true, bc.x, bc.y);
 }
+
+void OnnxInferenceNode::writeEvalLog(int frame_id, bool detected,
+                                     double bbox_cx, double bbox_cy)
+{
+  if (!csv_open_) return;
+
+  // 経過時間 [ms]
+  const auto now_ms =
+    std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+  const int64_t elapsed_ms = now_ms - detect_start_time_ms_;
+
+  // 画像中心
+  const double img_cx = active_width_  / 2.0;
+  const double img_cy = active_height_ / 2.0;
+
+  // 距離
+  const double dist = detected
+    ? std::sqrt(std::pow(bbox_cx - img_cx, 2) + std::pow(bbox_cy - img_cy, 2))
+    : -1.0;
+  const double diag = std::sqrt(std::pow(active_width_, 2) + std::pow(active_height_, 2));
+  const double norm = (detected && diag > 0.0) ? dist / diag : -1.0;
+
+  csv_writer_
+    << frame_id      << ","
+    << elapsed_ms    << ","
+    << (detected ? 1 : 0) << ","
+    << (detected ? bbox_cx : -1.0) << ","
+    << (detected ? bbox_cy : -1.0) << ","
+    << img_cx        << ","
+    << img_cy        << ","
+    << dist          << ","
+    << norm          << ","
+    << servo_x_deg_  << ","
+    << servo_y_deg_  << "\n";
+}
+
 
 void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
 {
@@ -408,18 +480,24 @@ void OnnxInferenceNode::runPipelineLoop()
 
     if (box.area() >= kMinBoxArea) {
       no_det_frames_ = 0;
-      
       computeYawDeg(box);
       computePitchDeg(box);
       publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_");
+
+      // ★ detected=true でCSV書き込み
+      const cv::Point2f bc = vision::bbox::bboxCenter(box);
+      writeEvalLog(frame_id, true, bc.x, bc.y);
     } else {
       no_det_frames_++;
+
+      // ★ detected=false でCSV書き込み (ロストフレームも記録)
+      writeEvalLog(frame_id, false, -1.0, -1.0);
+
       if (no_det_frames_ >= lost_max_frames_) {
         enterWatchMode();
       }
     }
-
     ++frame_id;
   }
 }
