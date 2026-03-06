@@ -1,0 +1,31 @@
+====================================================
+   PX Tracking Evaluation Report
+====================================================
+
+── Criteria 1: Tracking Accuracy ── FAIL ❌
+   Total frames         : 175
+   Detected frames      : 92
+   Detection rate       : 52.6 %  (thresh >= 90%)
+   Lost count           : 17  (thresh <= 3)
+   Max streak           : 14 frames
+   Avg streak           : 5.4 frames
+
+── Success Rate ────────────────────────────────
+   Success frames       : 2
+   Frame success rate   : 1.1 %  (detected & dist < th)
+   Det.  success rate   : 2.2 %  (detected frames only)
+
+── Criteria 2: Centering Accuracy ── PASS ✅
+   Acc threshold (th)   : 66.1 px  (diag * 0.03)
+   Diagonal (D)         : 2202.9 px
+   Mean centering acc   : 99.0 / 100  (thresh >= 70)
+   Mean distance        : 262.6 px
+   Median distance      : 280.8 px
+   Std deviation        : 94.8 px
+   Max distance         : 487.4 px
+   90th percentile      : 388.3 px
+   Normalized mean      : 0.1192
+
+====================================================
+   Overall Result  : FAIL ❌
+====================================================
