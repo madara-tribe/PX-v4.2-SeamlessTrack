@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 
+import glob
+import os
+
 import cv2
 import numpy as np
-import os
-import glob
 
 # ====== 既存と同じ設定 ======
 CHECKERBOARD = (6, 9)  # 内側コーナー数（cols, rows）
@@ -12,7 +13,7 @@ criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.001)
 
 # 3D世界座標（Z=0 平面）
 objp = np.zeros((1, CHECKERBOARD[0] * CHECKERBOARD[1], 3), np.float32)
-objp[0, :, :2] = np.mgrid[0:CHECKERBOARD[0], 0:CHECKERBOARD[1]].T.reshape(-1, 2)
+objp[0, :, :2] = np.mgrid[0 : CHECKERBOARD[0], 0 : CHECKERBOARD[1]].T.reshape(-1, 2)
 
 # ====== 入力：単一ファイル or グロブ ======
 # 例:
@@ -42,9 +43,11 @@ for file_name in files:
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
     # チェッカーボード検出（元コードと同じフラグ）
-    flags = (cv2.CALIB_CB_ADAPTIVE_THRESH |
-             cv2.CALIB_CB_FAST_CHECK |
-             cv2.CALIB_CB_NORMALIZE_IMAGE)
+    flags = (
+        cv2.CALIB_CB_ADAPTIVE_THRESH
+        | cv2.CALIB_CB_FAST_CHECK
+        | cv2.CALIB_CB_NORMALIZE_IMAGE
+    )
     ret, corners = cv2.findChessboardCorners(gray, CHECKERBOARD, flags)
 
     if ret:
@@ -72,4 +75,3 @@ for file_name in files:
             print(f"     saved to: {dst}")
 
 print("[DONE]")
-

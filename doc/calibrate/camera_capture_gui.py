@@ -7,17 +7,16 @@ Minimal GUI camera capture (OpenCV + Tkinter, Pillow)
 - Save image by button or keys: Enter / Space
 """
 
-import os
-import re
-import sys
-import cv2
-import time
+import datetime as dt
 import pathlib
 import platform
-import datetime as dt
+import re
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import filedialog, messagebox, ttk
+
+import cv2
 from PIL import Image, ImageTk
+
 
 # ---------- helpers ----------
 def parse_camera_source(text: str):
@@ -37,8 +36,10 @@ def parse_camera_source(text: str):
         return int(m.group(1))
     return t  # URL / file path
 
+
 def now_ts():
     return dt.datetime.now().strftime("%Y%m%d_%H%M%S")
+
 
 # ---------- app ----------
 class SimpleCamApp:
@@ -70,27 +71,39 @@ class SimpleCamApp:
         ttk.Label(top, text="Save folder:").grid(row=0, column=2, sticky="e")
         e_dir = ttk.Entry(top, textvariable=self.var_dir, width=32)
         e_dir.grid(row=0, column=3, sticky="we", padx=(4, 4))
-        ttk.Button(top, text="Browse…", command=self.choose_folder).grid(row=0, column=4, sticky="w")
+        ttk.Button(top, text="Browse…", command=self.choose_folder).grid(
+            row=0, column=4, sticky="w"
+        )
         top.grid_columnconfigure(3, weight=1)
 
-        ttk.Label(top, text="Prefix:").grid(row=1, column=0, sticky="w", pady=(6,0))
-        ttk.Entry(top, textvariable=self.var_prefix, width=10).grid(row=1, column=1, sticky="w", padx=(4, 12), pady=(6,0))
-        ttk.Button(top, text="Open Camera", command=self.open_camera).grid(row=1, column=2, padx=(0,6), pady=(6,0))
-        ttk.Button(top, text="Close", command=self.close_camera).grid(row=1, column=3, sticky="w", pady=(6,0))
-        ttk.Button(top, text="Capture (Enter/Space)", command=self.save_frame).grid(row=1, column=4, pady=(6,0))
+        ttk.Label(top, text="Prefix:").grid(row=1, column=0, sticky="w", pady=(6, 0))
+        ttk.Entry(top, textvariable=self.var_prefix, width=10).grid(
+            row=1, column=1, sticky="w", padx=(4, 12), pady=(6, 0)
+        )
+        ttk.Button(top, text="Open Camera", command=self.open_camera).grid(
+            row=1, column=2, padx=(0, 6), pady=(6, 0)
+        )
+        ttk.Button(top, text="Close", command=self.close_camera).grid(
+            row=1, column=3, sticky="w", pady=(6, 0)
+        )
+        ttk.Button(top, text="Capture (Enter/Space)", command=self.save_frame).grid(
+            row=1, column=4, pady=(6, 0)
+        )
 
         # preview
         self.preview = ttk.Label(self.root, text="(preview)")
         self.preview.pack(fill="both", expand=True, padx=8, pady=(6, 0))
 
         # status
-        ttk.Label(self.root, textvariable=self.var_status, anchor="w").pack(fill="x", padx=8, pady=(0, 8))
+        ttk.Label(self.root, textvariable=self.var_status, anchor="w").pack(
+            fill="x", padx=8, pady=(0, 8)
+        )
 
         # key bindings
         self.root.bind("<Return>", lambda e: self.save_frame())
-        self.root.bind("<space>",  lambda e: self.save_frame())
+        self.root.bind("<space>", lambda e: self.save_frame())
         self.root.bind("<Escape>", lambda e: self.on_close())
-        self.root.bind("q",       lambda e: self.on_close())
+        self.root.bind("q", lambda e: self.on_close())
 
     # -------- camera control --------
     def open_camera(self):
@@ -108,14 +121,20 @@ class SimpleCamApp:
             else:
                 backend = cv2.CAP_V4L2
 
-        self.cap = cv2.VideoCapture(src, backend) if isinstance(src, int) else cv2.VideoCapture(src)
+        self.cap = (
+            cv2.VideoCapture(src, backend)
+            if isinstance(src, int)
+            else cv2.VideoCapture(src)
+        )
         if not self.cap or not self.cap.isOpened():
-            messagebox.showerror("Camera", f"Failed to open camera: {self.var_cam.get()}")
+            messagebox.showerror(
+                "Camera", f"Failed to open camera: {self.var_cam.get()}"
+            )
             self.cap = None
             return
 
         # Try a reasonable preview size (best-effort). Keep it simple.
-        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH,  1280)
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
 
         self.running = True
@@ -188,11 +207,18 @@ class SimpleCamApp:
         self.close_camera()
         self.root.destroy()
 
+
 # ---------- main ----------
 def main():
     import argparse
+
     ap = argparse.ArgumentParser(description="Simple GUI camera capture")
-    ap.add_argument("--camera", "-c", default="0", help="Camera path/index/URL (e.g., 0, /dev/video2, rtsp://...)")
+    ap.add_argument(
+        "--camera",
+        "-c",
+        default="0",
+        help="Camera path/index/URL (e.g., 0, /dev/video2, rtsp://...)",
+    )
     ap.add_argument("--out", "-o", default="./captures", help="Save folder")
     ap.add_argument("--prefix", "-p", default="img", help="Filename prefix")
     args = ap.parse_args()
@@ -202,6 +228,6 @@ def main():
     app = SimpleCamApp(root, camera=args.camera, out_dir=args.out, prefix=args.prefix)
     root.mainloop()
 
+
 if __name__ == "__main__":
     main()
-

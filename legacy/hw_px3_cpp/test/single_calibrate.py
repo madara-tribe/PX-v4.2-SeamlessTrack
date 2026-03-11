@@ -7,11 +7,12 @@ from tkinter import messagebox
 from telemetrix import telemetrix
 
 # === Settings (edit here) ===
-COM_PORT      = "/dev/ttyACM0"  # e.g. "/dev/ttyACM0", "COM3", "/dev/cu.usbmodem*"
-SERVO_PIN     = 9               # SG90 signal wire on D9
-INVERT_ANGLE  = False           # True if your horn motion feels reversed
+COM_PORT = "/dev/ttyACM0"  # e.g. "/dev/ttyACM0", "COM3", "/dev/cu.usbmodem*"
+SERVO_PIN = 9  # SG90 signal wire on D9
+INVERT_ANGLE = False  # True if your horn motion feels reversed
 
 board = None
+
 
 def open_board():
     global board
@@ -24,8 +25,11 @@ def open_board():
         go_center()
         print(f"Connected to {COM_PORT} via Telemetrix, servo on D{SERVO_PIN}")
     except Exception as e:
-        messagebox.showerror("Connection Error", f"Could not open Telemetrix on {COM_PORT}:\n{e}")
+        messagebox.showerror(
+            "Connection Error", f"Could not open Telemetrix on {COM_PORT}:\n{e}"
+        )
         board = None
+
 
 def send_angle_value(angle_deg: float):
     """Write angle (0..180) to servo via Telemetrix. PC-side inversion if enabled."""
@@ -37,21 +41,25 @@ def send_angle_value(angle_deg: float):
     board.servo_write(SERVO_PIN, int(round(angle_deg)))
     print(f"Sent angle(deg): {int(round(angle_deg))}")
 
+
 def on_slider(value):
     try:
         send_angle_value(float(value))
     except ValueError:
         pass
 
+
 def go_center():
     slider.set(90.0)
     send_angle_value(90.0)
+
 
 def nudge(delta: float):
     cur = float(slider.get())
     newv = max(0.0, min(180.0, cur + delta))
     slider.set(newv)
     send_angle_value(newv)
+
 
 def on_close():
     global board
@@ -63,14 +71,20 @@ def on_close():
         print(f"Shutdown error: {e}")
     root.destroy()
 
+
 # === Tkinter GUI ===
 root = tk.Tk()
 root.title("SG90 Single Servo Calibrate (Telemetrix D9)")
 root.geometry("360x160")
 
 slider = tk.Scale(
-    root, from_=0.0, to=180.0, resolution=1.0,
-    orient="horizontal", command=on_slider, label="Angle (deg)"
+    root,
+    from_=0.0,
+    to=180.0,
+    resolution=1.0,
+    orient="horizontal",
+    command=on_slider,
+    label="Angle (deg)",
 )
 slider.set(90.0)
 slider.pack(fill="x", padx=16, pady=(10, 8))
@@ -78,12 +92,15 @@ slider.pack(fill="x", padx=16, pady=(10, 8))
 btn_row = tk.Frame(root)
 btn_row.pack(fill="x", padx=16, pady=(0, 8))
 
-tk.Button(btn_row, text="◀ -1°", command=lambda: nudge(-1.0), width=8).pack(side="left", padx=4)
+tk.Button(btn_row, text="◀ -1°", command=lambda: nudge(-1.0), width=8).pack(
+    side="left", padx=4
+)
 tk.Button(btn_row, text="Center", command=go_center, width=8).pack(side="left", padx=4)
-tk.Button(btn_row, text="+1° ▶", command=lambda: nudge(+1.0), width=8).pack(side="left", padx=4)
+tk.Button(btn_row, text="+1° ▶", command=lambda: nudge(+1.0), width=8).pack(
+    side="left", padx=4
+)
 
 root.protocol("WM_DELETE_WINDOW", on_close)
 
 open_board()
 root.mainloop()
-

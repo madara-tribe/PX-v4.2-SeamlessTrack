@@ -7,8 +7,8 @@ Assumptions:
 - yawErrFromPixels is approximated by a linear pixel->deg scale
 """
 
-import math
 import csv
+import math
 
 # ---------------------------------------------------------
 # Parameters you can tweak
@@ -19,10 +19,10 @@ BBOX_CENTERS = [850, 900, 950, 980, 1200, 990, 920, 850]
 
 IMG_WIDTH = 1920
 IMG_HEIGHT = 1080
-IMAGE_CENTER = 960         # target_x = image center (for simulation)
-PIX_TO_DEG = 0.05          # deg per pixel (linear approximation of yawErrFromPixels)
-MAX_STEP = 5.0             # max delta_deg per frame
-SERVO_CENTER_DEG = 90.0    # center servo angle
+IMAGE_CENTER = 960  # target_x = image center (for simulation)
+PIX_TO_DEG = 0.05  # deg per pixel (linear approximation of yawErrFromPixels)
+MAX_STEP = 5.0  # max delta_deg per frame
+SERVO_CENTER_DEG = 90.0  # center servo angle
 SERVO_MIN_DEG = 0.0
 SERVO_MAX_DEG = 180.0
 
@@ -35,10 +35,14 @@ KD_VALUES = [i / 10.0 for i in range(1, 11)]
 # Core simulation
 # ---------------------------------------------------------
 
-def simulate_one_gain(Ke_gain, Kd_gain,
-                      yaw_deg_init=0.0,
-                      prev_err_deg_init=0.0,
-                      servo_init=SERVO_CENTER_DEG):
+
+def simulate_one_gain(
+    Ke_gain,
+    Kd_gain,
+    yaw_deg_init=0.0,
+    prev_err_deg_init=0.0,
+    servo_init=SERVO_CENTER_DEG,
+):
     """
     Simulate one sequence of frames for given Ke/Kd.
     Returns:
@@ -80,19 +84,21 @@ def simulate_one_gain(Ke_gain, Kd_gain,
         elif servo_x_deg_ > SERVO_MAX_DEG:
             servo_x_deg_ = SERVO_MAX_DEG
 
-        records.append({
-            "frame": frame,
-            "cx": cx,
-            "err_px": err_px,
-            "err_deg": err_deg,
-            "yaw_rad": yaw_rad,
-            "prev_err_deg_": prev_err_deg_,
-            "d_err_deg": d_err_deg,
-            "delta_deg_raw": delta_deg_raw,
-            "delta_deg": delta_deg,
-            "yaw_deg_": yaw_deg_,
-            "servo_x_deg_": servo_x_deg_,
-        })
+        records.append(
+            {
+                "frame": frame,
+                "cx": cx,
+                "err_px": err_px,
+                "err_deg": err_deg,
+                "yaw_rad": yaw_rad,
+                "prev_err_deg_": prev_err_deg_,
+                "d_err_deg": d_err_deg,
+                "delta_deg_raw": delta_deg_raw,
+                "delta_deg": delta_deg,
+                "yaw_deg_": yaw_deg_,
+                "servo_x_deg_": servo_x_deg_,
+            }
+        )
 
         # update for next frame
         prev_err_deg_ = err_deg
@@ -110,8 +116,8 @@ def evaluate_smoothness(records):
         return 0.0, 0.0
 
     diffs = [servo_seq[i + 1] - servo_seq[i] for i in range(len(servo_seq) - 1)]
-    smooth_cost = sum(d * d for d in diffs)      # smaller is smoother
-    total_move = sum(abs(d) for d in diffs)      # how much it moved overall
+    smooth_cost = sum(d * d for d in diffs)  # smaller is smoother
+    total_move = sum(abs(d) for d in diffs)  # how much it moved overall
     return smooth_cost, total_move
 
 
@@ -119,19 +125,22 @@ def evaluate_smoothness(records):
 # Grid search for best gains
 # ---------------------------------------------------------
 
+
 def search_best_gains():
     results = []
     for Ke in KE_VALUES:
         for Kd in KD_VALUES:
             recs = simulate_one_gain(Ke, Kd)
             smooth_cost, total_move = evaluate_smoothness(recs)
-            results.append({
-                "Ke": Ke,
-                "Kd": Kd,
-                "smooth_cost": smooth_cost,
-                "total_move": total_move,
-                "records": recs,
-            })
+            results.append(
+                {
+                    "Ke": Ke,
+                    "Kd": Kd,
+                    "smooth_cost": smooth_cost,
+                    "total_move": total_move,
+                    "records": recs,
+                }
+            )
 
     # 排他条件:
     # - total_move が小さすぎる (ほぼ動いていない) 組み合わせは除外
@@ -145,7 +154,9 @@ def search_best_gains():
     print("Top candidate gains (smooth & still moving):")
     print("Ke\tKd\tsmooth_cost\ttotal_move")
     for r in filtered[:10]:
-        print(f"{r['Ke']:.1f}\t{r['Kd']:.1f}\t{r['smooth_cost']:.4f}\t{r['total_move']:.4f}")
+        print(
+            f"{r['Ke']:.1f}\t{r['Kd']:.1f}\t{r['smooth_cost']:.4f}\t{r['total_move']:.4f}"
+        )
 
     return filtered
 
@@ -153,6 +164,7 @@ def search_best_gains():
 # ---------------------------------------------------------
 # Plot servo_x_deg_ curves for some gains, and SAVE the figure
 # ---------------------------------------------------------
+
 
 def plot_example_curves(candidates, out_path="servo_angle_vs_frame.png"):
     try:
@@ -169,11 +181,13 @@ def plot_example_curves(candidates, out_path="servo_angle_vs_frame.png"):
         best = candidates[0]
         gain_sets.append((best["Ke"], best["Kd"]))
 
-    gain_sets.extend([
-        (0.1, 0.1),
-        (0.5, 0.5),
-        (1.0, 0.1),
-    ])
+    gain_sets.extend(
+        [
+            (0.1, 0.1),
+            (0.5, 0.5),
+            (1.0, 0.1),
+        ]
+    )
 
     # remove duplicates
     gain_sets = list(dict.fromkeys(gain_sets))
@@ -214,15 +228,13 @@ if __name__ == "__main__":
         smooth_best = best["smooth_cost"]
         move_best = best["total_move"]
 
-        print("\nBest candidate (for this metric): Ke=%.1f, Kd=%.1f" %
-              (Ke_best, Kd_best))
+        print(
+            "\nBest candidate (for this metric): Ke=%.1f, Kd=%.1f" % (Ke_best, Kd_best)
+        )
 
         # 1) Save per-frame data for the best candidate
         with open("best_gain_simulation.csv", "w", newline="") as f:
-            writer = csv.DictWriter(
-                f,
-                fieldnames=list(best["records"][0].keys())
-            )
+            writer = csv.DictWriter(f, fieldnames=list(best["records"][0].keys()))
             writer.writeheader()
             writer.writerows(best["records"])
         print("Wrote per-frame data to best_gain_simulation.csv")
@@ -236,4 +248,3 @@ if __name__ == "__main__":
 
     # 3) Plot and SAVE servo angle curves for some gains
     plot_example_curves(candidates, out_path="servo_angle_vs_frame.png")
-
