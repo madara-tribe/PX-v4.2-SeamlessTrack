@@ -9,29 +9,46 @@ Camera intrinsics calibration from checkerboard images (OpenCV)
 
 import argparse
 import glob
-import os
 import sys
+
 import cv2
 import numpy as np
+
 
 def parse_args():
     ap = argparse.ArgumentParser(
         description="Calibrate camera intrinsics from checkerboard images."
     )
-    ap.add_argument("--glob", required=True,
-                    help="Image glob (e.g., 'calib_images/*.jpg')")
-    ap.add_argument("--cols", type=int, default=9,
-                    help="Number of INNER corners across columns (default: 9)")
-    ap.add_argument("--rows", type=int, default=6,
-                    help="Number of INNER corners across rows (default: 6)")
-    ap.add_argument("--square-mm", type=float, default=18.0,
-                    help="Square size in millimeters (default: 18.0). "
-                         "Scale doesn't affect fx/fy in pixels, but keep consistent.")
-    ap.add_argument("--out", default="calib_result.yaml",
-                    help="Output YAML path (default: calib_result.yaml)")
-    ap.add_argument("--show", action="store_true",
-                    help="Show detection preview")
+    ap.add_argument(
+        "--glob", required=True, help="Image glob (e.g., 'calib_images/*.jpg')"
+    )
+    ap.add_argument(
+        "--cols",
+        type=int,
+        default=9,
+        help="Number of INNER corners across columns (default: 9)",
+    )
+    ap.add_argument(
+        "--rows",
+        type=int,
+        default=6,
+        help="Number of INNER corners across rows (default: 6)",
+    )
+    ap.add_argument(
+        "--square-mm",
+        type=float,
+        default=18.0,
+        help="Square size in millimeters (default: 18.0). "
+        "Scale doesn't affect fx/fy in pixels, but keep consistent.",
+    )
+    ap.add_argument(
+        "--out",
+        default="calib_result.yaml",
+        help="Output YAML path (default: calib_result.yaml)",
+    )
+    ap.add_argument("--show", action="store_true", help="Show detection preview")
     return ap.parse_args()
+
 
 def collect_corners(image_paths, pattern_size, show=False):
     """Find corners for each image; return objpoints, imgpoints, image_size, used_paths."""
@@ -55,7 +72,9 @@ def collect_corners(image_paths, pattern_size, show=False):
         if image_size is None:
             image_size = gray.shape[::-1]  # (w, h)
         elif image_size != gray.shape[::-1]:
-            print(f"[WARN] Skipping (size mismatch): {p} {gray.shape[::-1]} vs {image_size}")
+            print(
+                f"[WARN] Skipping (size mismatch): {p} {gray.shape[::-1]} vs {image_size}"
+            )
             continue
 
         # Prefer the 'SB' detector if available (more robust), otherwise classic.
@@ -69,9 +88,11 @@ def collect_corners(image_paths, pattern_size, show=False):
                     corners = corners[1]
         if not ret:
             # Classic detector with helpful flags
-            flags = (cv2.CALIB_CB_ADAPTIVE_THRESH |
-                     cv2.CALIB_CB_NORMALIZE_IMAGE |
-                     cv2.CALIB_CB_FAST_CHECK)
+            flags = (
+                cv2.CALIB_CB_ADAPTIVE_THRESH
+                | cv2.CALIB_CB_NORMALIZE_IMAGE
+                | cv2.CALIB_CB_FAST_CHECK
+            )
             ret, corners = cv2.findChessboardCorners(gray, (cols, rows), flags)
 
         if ret:
@@ -96,6 +117,7 @@ def collect_corners(image_paths, pattern_size, show=False):
 
     return objpoints, imgpoints, image_size, used_paths
 
+
 def calibrate(objpoints, imgpoints, image_size, square_mm):
     """Run cv2.calibrateCamera and compute reprojection stats."""
     if image_size is None:
@@ -117,12 +139,15 @@ def calibrate(objpoints, imgpoints, image_size, square_mm):
     # reprojection error（平均）
     per_view_errors = []
     for i in range(len(objpoints)):
-        imgpoints2, _ = cv2.projectPoints(objpoints_scaled[i], rvecs[i], tvecs[i], K, dist)
+        imgpoints2, _ = cv2.projectPoints(
+            objpoints_scaled[i], rvecs[i], tvecs[i], K, dist
+        )
         err = cv2.norm(imgpoints[i], imgpoints2, cv2.NORM_L2) / len(imgpoints2)
         per_view_errors.append(err)
     mean_err = float(np.mean(per_view_errors)) if per_view_errors else float("nan")
 
     return ret, K, dist, mean_err, per_view_errors
+
 
 def save_yaml(path, K, dist, img_size, rms, per_view_errors, used_paths):
     fs = cv2.FileStorage(path, cv2.FILE_STORAGE_WRITE)
@@ -142,6 +167,7 @@ def save_yaml(path, K, dist, img_size, rms, per_view_errors, used_paths):
     fs.endWriteStruct()
     fs.release()
 
+
 def main():
     args = parse_args()
     paths = sorted(glob.glob(args.glob))
@@ -157,8 +183,12 @@ def main():
         print("[ERR] No valid detections. Check pattern size or images.")
         sys.exit(2)
 
-    print(f"[INFO] Used {len(used_paths)} / {len(paths)} images, image_size={image_size}")
-    rms, K, dist, mean_err, per_view_errors = calibrate(objpoints, imgpoints, image_size, args.square_mm)
+    print(
+        f"[INFO] Used {len(used_paths)} / {len(paths)} images, image_size={image_size}"
+    )
+    rms, K, dist, mean_err, per_view_errors = calibrate(
+        objpoints, imgpoints, image_size, args.square_mm
+    )
 
     print("\n=== Calibration result ===")
     print("RMS (cv2.calibrateCamera return):", rms)
@@ -169,6 +199,6 @@ def main():
     save_yaml(args.out, K, dist, image_size, rms, per_view_errors, used_paths)
     print(f"[OK] Saved: {args.out}")
 
+
 if __name__ == "__main__":
     main()
-
