@@ -1,15 +1,13 @@
 #pragma once
-#include <atomic>
-#include <mutex>
-#include <string>
-#include <opencv2/opencv.hpp>
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
+#include <atomic>
+#include <mutex>
+#include <opencv2/opencv.hpp>
+#include <string>
 
-namespace px_watch
-{
-class PxWatchNode : public rclcpp::Node
-{
+namespace px_watch {
+class PxWatchNode : public rclcpp::Node {
 public:
   explicit PxWatchNode();
 
@@ -24,8 +22,8 @@ private:
 
   // motion detection
   int diff_thresh_ = 25;
-  double ratio_thresh_ = 0.01;     // 0-1
-  int min_frames_ = 2;             // consecutive motion frames
+  double ratio_thresh_ = 0.01; // 0-1
+  int min_frames_ = 2;         // consecutive motion frames
   int motion_streak_ = 0;
   cv::Mat prev_gray_;
 
@@ -37,8 +35,8 @@ private:
   rclcpp::Subscription<std_msgs::msg::Bool>::SharedPtr wakeup_sub_;
 
   // state
-  bool watch_enabled_ = true;      // true when /px_wakeup==false
-  bool wakeup_state_ = false;      // last seen /px_wakeup
+  bool watch_enabled_ = true; // true when /px_wakeup==false
+  bool wakeup_state_ = false; // last seen /px_wakeup
   bool published_once_ = false;
 
   // helpers
@@ -47,7 +45,7 @@ private:
   void closeCamera();
   void resetMotionState();
 
-  bool detectMotion(const cv::Mat& bgr);
+  bool detectMotion(const cv::Mat &bgr);
   void publishWakeup(bool on);
   void tick();
 };

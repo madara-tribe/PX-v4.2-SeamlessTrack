@@ -8,13 +8,16 @@ from launch_ros.parameter_descriptions import ParameterValue
 def generate_launch_description():
     color = SetEnvironmentVariable("RCUTILS_COLORIZED_OUTPUT", "1")
 
+    # ★ 追加: camera publisher
+    arg_camera = DeclareLaunchArgument(
+        "camera_path",
+        default_value="/dev/video/brio100",  # udev symlink
+        description="Camera device path",
+    )
+
+    # px2 args (unchanged)
     arg_px2_pkg = DeclareLaunchArgument("px2_pkg", default_value="px2")
     arg_px2_exec = DeclareLaunchArgument("px2_exec", default_value="px2")
-
-    arg_watch_pkg = DeclareLaunchArgument("watch_pkg", default_value="px2")
-    arg_watch_exec = DeclareLaunchArgument("watch_exec", default_value="px_watch_node")
-
-    arg_camera = DeclareLaunchArgument("camera_path", default_value="/dev/video2")
 
     arg_watch_w = DeclareLaunchArgument("watch_width", default_value="320")
     arg_watch_h = DeclareLaunchArgument("watch_height", default_value="240")
@@ -22,24 +25,30 @@ def generate_launch_description():
     arg_diff_th = DeclareLaunchArgument("motion_diff_thresh", default_value="25")
     arg_ratio_th = DeclareLaunchArgument("motion_ratio_thresh", default_value="0.01")
     arg_min_fr = DeclareLaunchArgument("motion_min_frames", default_value="2")
-
     arg_lost = DeclareLaunchArgument("lost_max_frames", default_value="15")
     arg_save = DeclareLaunchArgument("save_frames", default_value="false")
-
     arg_xmax = DeclareLaunchArgument("xmax", default_value="350.0")
     arg_xmin = DeclareLaunchArgument("xmin", default_value="0.0")
     arg_ymax = DeclareLaunchArgument("ymax", default_value="90.0")
     arg_ymin = DeclareLaunchArgument("ymin", default_value="20.0")
-
-    arg_x_center_deg = DeclareLaunchArgument("x_center_deg", default_value="30.0")
-    arg_y_center_deg = DeclareLaunchArgument("y_center_deg", default_value="20.0")
-
+    arg_x_center = DeclareLaunchArgument("x_center_deg", default_value="30.0")
+    arg_y_center = DeclareLaunchArgument("y_center_deg", default_value="20.0")
     arg_thirds = DeclareLaunchArgument("thirds_target", default_value="center")
-    arg_prepro_use = DeclareLaunchArgument("preprocess_enable", default_value="true")
-
+    arg_prepro = DeclareLaunchArgument("preprocess_enable", default_value="true")
     arg_serial = DeclareLaunchArgument("serial_port", default_value="/dev/ttyACM0")
     arg_baudrate = DeclareLaunchArgument("baudrate", default_value="115200")
 
+    # ★ 追加: camera_publisher node
+    # camera_pub.cpp から生成したノード。/image_raw にフレームをpublishする。
+    camera_node = Node(
+        package="camera_publisher_cpp",
+        executable="camera_pub",
+        name="camera_publisher",
+        output="screen",
+        parameters=[{"device_path": LaunchConfiguration("camera_path")}],
+    )
+
+    # px2 node
     px2_node = Node(
         package=LaunchConfiguration("px2_pkg"),
         executable=LaunchConfiguration("px2_exec"),
@@ -48,8 +57,6 @@ def generate_launch_description():
         emulate_tty=True,
         parameters=[
             {
-                # px2
-                "device_path": LaunchConfiguration("camera_path"),
                 "lost_max_frames": ParameterValue(
                     LaunchConfiguration("lost_max_frames"), value_type=int
                 ),
@@ -70,12 +77,10 @@ def generate_launch_description():
                 "y_center_deg": ParameterValue(
                     LaunchConfiguration("y_center_deg"), value_type=float
                 ),
-                # embedded px3
                 "serial_port": LaunchConfiguration("serial_port"),
                 "baudrate": ParameterValue(
                     LaunchConfiguration("baudrate"), value_type=int
                 ),
-                # watch
                 "watch_width": ParameterValue(
                     LaunchConfiguration("watch_width"), value_type=int
                 ),
@@ -101,11 +106,9 @@ def generate_launch_description():
     return LaunchDescription(
         [
             color,
+            arg_camera,
             arg_px2_pkg,
             arg_px2_exec,
-            arg_watch_pkg,
-            arg_watch_exec,
-            arg_camera,
             arg_watch_w,
             arg_watch_h,
             arg_watch_f,
@@ -115,15 +118,16 @@ def generate_launch_description():
             arg_lost,
             arg_save,
             arg_thirds,
-            arg_prepro_use,
+            arg_prepro,
             arg_xmax,
             arg_xmin,
             arg_ymax,
             arg_ymin,
-            arg_x_center_deg,
-            arg_y_center_deg,
+            arg_x_center,
+            arg_y_center,
             arg_serial,
             arg_baudrate,
+            camera_node,  # ★ 追加
             px2_node,
         ]
     )

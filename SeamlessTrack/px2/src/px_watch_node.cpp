@@ -4,10 +4,8 @@
 
 using namespace std::chrono_literals;
 
-namespace px_watch
-{
-PxWatchNode::PxWatchNode() : Node("px_watch")
-{
+namespace px_watch {
+PxWatchNode::PxWatchNode() : Node("px_watch") {
   declare_parameter<std::string>("device_path", "/dev/video0");
   declare_parameter<int>("watch_width", 320);
   declare_parameter<int>("watch_height", 240);
@@ -16,20 +14,19 @@ PxWatchNode::PxWatchNode() : Node("px_watch")
   declare_parameter<double>("motion_ratio_thresh", 0.01);
   declare_parameter<int>("motion_min_frames", 2);
 
-  device_path_   = get_parameter("device_path").as_string();
-  width_         = get_parameter("watch_width").as_int();
-  height_        = get_parameter("watch_height").as_int();
-  fps_           = get_parameter("watch_fps").as_double();
-  diff_thresh_   = get_parameter("motion_diff_thresh").as_int();
-  ratio_thresh_  = get_parameter("motion_ratio_thresh").as_double();
-  min_frames_    = get_parameter("motion_min_frames").as_int();
+  device_path_ = get_parameter("device_path").as_string();
+  width_ = get_parameter("watch_width").as_int();
+  height_ = get_parameter("watch_height").as_int();
+  fps_ = get_parameter("watch_fps").as_double();
+  diff_thresh_ = get_parameter("motion_diff_thresh").as_int();
+  ratio_thresh_ = get_parameter("motion_ratio_thresh").as_double();
+  min_frames_ = get_parameter("motion_min_frames").as_int();
 
   // latched wakeup topic
   auto qos = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
   wakeup_pub_ = create_publisher<std_msgs::msg::Bool>("px_wakeup", qos);
   wakeup_sub_ = create_subscription<std_msgs::msg::Bool>(
-    "px_wakeup", qos,
-    std::bind(&PxWatchNode::onWakeupMsg, this, std::placeholders::_1));
+      "px_wakeup", qos, std::bind(&PxWatchNode::onWakeupMsg, this, std::placeholders::_1));
 
   // Start in WATCH. Publish initial false (latched) so late joiners see the state.
   publishWakeup(false);
@@ -46,12 +43,11 @@ PxWatchNode::PxWatchNode() : Node("px_watch")
   timer_ = create_wall_timer(50ms, std::bind(&PxWatchNode::tick, this));
 
   RCLCPP_INFO(get_logger(),
-    "px_watch: started (%dx%d @ %.2ffps) diff_th=%d ratio_th=%.4f min_frames=%d",
-    width_, height_, fps_, diff_thresh_, ratio_thresh_, min_frames_);
+              "px_watch: started (%dx%d @ %.2ffps) diff_th=%d ratio_th=%.4f min_frames=%d", width_,
+              height_, fps_, diff_thresh_, ratio_thresh_, min_frames_);
 }
 
-void PxWatchNode::onWakeupMsg(const std_msgs::msg::Bool::SharedPtr msg)
-{
+void PxWatchNode::onWakeupMsg(const std_msgs::msg::Bool::SharedPtr msg) {
   // /px_wakeup=true  -> px2 active, WATCH should release camera
   // /px_wakeup=false -> WATCH resumes and can open camera again
   const bool incoming = msg->data;
@@ -68,10 +64,10 @@ void PxWatchNode::onWakeupMsg(const std_msgs::msg::Bool::SharedPtr msg)
   }
 }
 
-bool PxWatchNode::openCameraIfNeeded()
-{
+bool PxWatchNode::openCameraIfNeeded() {
   std::lock_guard<std::mutex> lk(cam_mtx_);
-  if (cap_.isOpened()) return true;
+  if (cap_.isOpened())
+    return true;
 
   cap_.open(device_path_);
   if (!cap_.isOpened()) {
@@ -79,24 +75,23 @@ bool PxWatchNode::openCameraIfNeeded()
   }
   cap_.set(cv::CAP_PROP_FRAME_WIDTH, width_);
   cap_.set(cv::CAP_PROP_FRAME_HEIGHT, height_);
-  if (fps_ > 0.0) cap_.set(cv::CAP_PROP_FPS, fps_);
+  if (fps_ > 0.0)
+    cap_.set(cv::CAP_PROP_FPS, fps_);
   return true;
 }
 
-void PxWatchNode::closeCamera()
-{
+void PxWatchNode::closeCamera() {
   std::lock_guard<std::mutex> lk(cam_mtx_);
-  if (cap_.isOpened()) cap_.release();
+  if (cap_.isOpened())
+    cap_.release();
 }
 
-void PxWatchNode::resetMotionState()
-{
+void PxWatchNode::resetMotionState() {
   motion_streak_ = 0;
   prev_gray_.release();
 }
 
-bool PxWatchNode::detectMotion(const cv::Mat& bgr)
-{
+bool PxWatchNode::detectMotion(const cv::Mat &bgr) {
   cv::Mat gray;
   cv::cvtColor(bgr, gray, cv::COLOR_BGR2GRAY);
   if (gray.cols != width_ || gray.rows != height_) {
@@ -119,16 +114,18 @@ bool PxWatchNode::detectMotion(const cv::Mat& bgr)
 
   prev_gray_ = gray;
 
-  if (ratio > ratio_thresh_) motion_streak_++;
-  else motion_streak_ = 0;
+  if (ratio > ratio_thresh_)
+    motion_streak_++;
+  else
+    motion_streak_ = 0;
 
   return (motion_streak_ >= min_frames_);
 }
 
-void PxWatchNode::publishWakeup(bool on)
-{
+void PxWatchNode::publishWakeup(bool on) {
   // Publish at least once even if initial state is false.
-  if (published_once_ && wakeup_state_ == on) return;
+  if (published_once_ && wakeup_state_ == on)
+    return;
   wakeup_state_ = on;
   published_once_ = true;
 
@@ -139,27 +136,31 @@ void PxWatchNode::publishWakeup(bool on)
   RCLCPP_INFO(get_logger(), "px_watch: px_wakeup=%s", on ? "true" : "false");
 }
 
-void PxWatchNode::tick()
-{
+void PxWatchNode::tick() {
   // If px2 is active, WATCH is disabled and should not access the camera.
-  if (!watch_enabled_) return;
+  if (!watch_enabled_)
+    return;
 
   // If camera is not available yet, keep retrying.
-  if (!openCameraIfNeeded()) return;
+  if (!openCameraIfNeeded())
+    return;
 
   // throttle loop to target watch fps even if CAP_PROP_FPS ignored
   const double fps = (fps_ > 0.0 ? fps_ : 2.0);
   static auto last = std::chrono::steady_clock::now();
   auto nowt = std::chrono::steady_clock::now();
   auto period = std::chrono::duration<double>(1.0 / fps);
-  if (nowt - last < period) return;
+  if (nowt - last < period)
+    return;
   last = nowt;
 
   cv::Mat frame;
   {
     std::lock_guard<std::mutex> lk(cam_mtx_);
-    if (!cap_.isOpened()) return;
-    if (!cap_.read(frame) || frame.empty()) return;
+    if (!cap_.isOpened())
+      return;
+    if (!cap_.read(frame) || frame.empty())
+      return;
   }
 
   const bool motion = detectMotion(frame);
