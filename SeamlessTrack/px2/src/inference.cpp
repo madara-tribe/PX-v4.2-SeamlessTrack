@@ -203,8 +203,6 @@ void OnnxInferenceNode::enterDetectTrackMode()
   applyCameraSettings(active_width_, active_height_, active_fps_);
   publishWakeup(true);
 
-  // ★ 削除: VideoWriter open / CSV open
-
   RCLCPP_INFO(get_logger(), "px2: enter DETECT+TRACK mode");
 }
 
@@ -256,7 +254,6 @@ void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
     RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
 }
 
-// ★ 変更: save_frames_ のみで判定。record_video_ の else if ブランチを削除
 void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
                                                   const cv::Rect2d& roi_img,
                                                   int frame_id,
@@ -277,9 +274,6 @@ void OnnxInferenceNode::saveThirdsOverlayIfNeeded(const cv::Mat& frame,
     / (name_prefix + std::to_string(frame_id) + ".png");
   cv::imwrite(out.string(), vis);
 }
-
-// ★ 削除: recordVideoFrameIfNeeded() の実装
-// ★ 削除: writeEvalLog() の実装
 
 void OnnxInferenceNode::callbackInference()
 {
@@ -331,11 +325,9 @@ void OnnxInferenceNode::runPipelineLoop()
       computePitchDeg(box);
       publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_");
-      // ★ 削除: writeEvalLog() 呼び出し
 
     } else {
       no_det_frames_++;
-      // ★ 削除: writeEvalLog() 呼び出し
       if (no_det_frames_ >= lost_max_frames_)
         enterWatchMode();
     }
