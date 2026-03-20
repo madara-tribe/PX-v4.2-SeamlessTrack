@@ -4,46 +4,45 @@
 // --- Standard library ---
 #include <atomic>
 #include <condition_variable>
-#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+#include <filesystem>
 
 // --- OpenCV ---
 #include <opencv2/core.hpp>
-#include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
-#include <opencv2/videoio.hpp>
+#include <opencv2/imgcodecs.hpp>
 
 // --- ROS2 ---
-#include "custom_msgs/msg/abs_result.hpp"
 #include "rclcpp/rclcpp.hpp"
-#include "sensor_msgs/msg/image.hpp"   // ★ 追加
 #include "std_msgs/msg/bool.hpp"
-
-// --- cv_bridge ---
-#include <cv_bridge/cv_bridge.h>       // ★ 追加
+#include "sensor_msgs/msg/image.hpp"   // /image_raw 受信用
+#include "custom_msgs/msg/abs_result.hpp"
+#include <cv_bridge/cv_bridge.h>        // ROS Image → cv::Mat 変換用
 
 // --- Project ---
+#include "yolo_inference.h"
+#include "vision/camera_calibration.hpp"
+#include "vision/thirds_target.hpp"
 #include "control/axis_pd_controller.hpp"
 #include "vision/bbox_geometry.hpp"
-#include "vision/camera_calibration.hpp"
-#include "vision/capture_settings.hpp"
-#include "vision/thirds_target.hpp"
-#include "yolo_inference.h"
+// ★ capture_settings.hpp は不要（カメラ操作は camera_node に移管）
 
-namespace onnx_inference {
+namespace onnx_inference
+{
 
-static constexpr const char *kPkgPath = "/ros2_ws/work/src/px2/";
+static constexpr const char* kPkgPath = "/ros2_ws/work/src/px2/";
 
-class OnnxInferenceNode : public rclcpp::Node {
+class OnnxInferenceNode : public rclcpp::Node
+{
 public:
   explicit OnnxInferenceNode();
-  ~OnnxInferenceNode() {
-    if (pipeline_thread_.joinable())
-      pipeline_thread_.join();
+  ~OnnxInferenceNode()
+  {
+    if (pipeline_thread_.joinable()) pipeline_thread_.join();
   }
 
 private:
@@ -64,15 +63,16 @@ private:
   std::condition_variable ack_cv_;
   bool ack_ready_ = false;
 
-  // ★ 追加: camera subscription + latest frame buffer
+  // /image_raw subscription（camera_node からフレームを受け取る）
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub_;
   rclcpp::CallbackGroup::SharedPtr image_cb_group_;
-  cv::Mat latest_frame_;
   std::mutex frame_mtx_;
+  cv::Mat latest_frame_;
   std::atomic<bool> frame_ready_{false};
 
   // ===== Config / resources =====
   std::string pkg_path = kPkgPath;
+  // ★ device_path, cv::VideoCapture cap_ は削除（camera_node が管理）
   std::unique_ptr<YoloDetect> yolo_;
 
   // ===== Flow / state =====
@@ -82,27 +82,27 @@ private:
   Mode mode_{Mode::WATCH};
 
   // Camera settings
-  int watch_width_ = 320;
-  int watch_height_ = 240;
-  double watch_fps_ = 2.0;
+  int watch_width_   = 320;
+  int watch_height_  = 240;
+  double watch_fps_  = 2.0;
 
-  int active_width_ = 1920;
-  int active_height_ = 1080;
+  // ★ Fix: camera_pub の実出力解像度 640x480 に合わせたデフォルト値
+  int active_width_  = 640;
+  int active_height_ = 480;
   double active_fps_ = 30.0;
 
   // WATCH motion detection
-  int motion_diff_thresh_ = 25;
+  int motion_diff_thresh_     = 25;
   double motion_ratio_thresh_ = 0.01;
-  int motion_min_frames_ = 2;
+  int motion_min_frames_      = 2;
   cv::Mat prev_watch_gray_;
-  int motion_streak_ = 0;
+  int motion_streak_          = 0;
 
-  // COOLDOWN
   int no_det_frames_ = 0;
 
   // Servo state
-  double servo_x_deg_ = 90.0;
-  double servo_y_deg_ = 90.0;
+  double servo_x_deg_  = 90.0;
+  double servo_y_deg_  = 90.0;
   double x_center_deg_ = 90.0;
   double y_center_deg_ = 60.0;
   double y_max_ = 90.0;
@@ -115,41 +115,41 @@ private:
   vision::CameraCalib calib_;
 
   // ===== Control params =====
-  int lost_max_frames_ = 15;
-  bool save_frames_ = false;
+  int    lost_max_frames_ = 15;
+  bool   save_frames_     = false;
   vision::thirds::ThirdsTarget thirds_target_ = vision::thirds::ThirdsTarget::CENTER;
-  bool preproc_enable_{false};
+  bool   preproc_enable_{false};
   double target_x = -1.0;
   double target_y = -1.0;
 
-  static constexpr double kMinBoxArea = 1.0;
+  static constexpr double kMinBoxArea   = 1.0;
   static constexpr double kTargetYRatio = 0.5;
-  static constexpr int kAckTimeoutMs = 10;
+  static constexpr int    kAckTimeoutMs = 10;
   const double MAX_STEP = 5.0;
-  double kp_yaw_ = 0.6;
-  double kd_yaw_ = 0.6;
+  double kp_yaw_   = 0.6;
+  double kd_yaw_   = 0.6;
   double kp_pitch_ = 0.6;
   double kd_pitch_ = 0.6;
 
   // ===== Main pipeline =====
   void callbackInference();
   void runPipelineLoop();
-
-  // ★ 追加: image subscription callback
   void imageCallback(const sensor_msgs::msg::Image::SharedPtr msg);
 
-  // helpers
-  bool detectMotionByFrameDiff(const cv::Mat &frame_bgr);
+  // helpers（applyCameraSettings は削除）
+  bool detectMotionByFrameDiff(const cv::Mat& frame_bgr);
   void enterWatchMode();
   void enterDetectTrackMode();
   void publishWakeup(bool on);
   bool wait_for_ack_ms(int timeout_ms);
-  void computeYawDeg(const cv::Rect2d &box);
-  void computePitchDeg(const cv::Rect2d &box);
+  void computeYawDeg(const cv::Rect2d& box);
+  void computePitchDeg(const cv::Rect2d& box);
   void publishState(float yaw_deg, float pitch_deg);
-  void saveThirdsOverlayIfNeeded(const cv::Mat &frame, const cv::Rect2d &roi_img, int frame_id,
-                                 const std::string &name_prefix);
+  void saveThirdsOverlayIfNeeded(const cv::Mat& frame,
+                                 const cv::Rect2d& roi_img,
+                                 int frame_id,
+                                 const std::string& name_prefix);
 };
 
-} // namespace onnx_inference
-#endif // ONNX_INFERENCE_HPP_
+}  // namespace onnx_inference
+#endif  // ONNX_INFERENCE_HPP_
