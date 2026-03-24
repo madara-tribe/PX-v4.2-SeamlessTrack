@@ -7,11 +7,12 @@
 #include <thread>
 #include <vector>
 
-#include "custom_msgs/msg/abs_result.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
+#include "custom_msgs/msg/abs_result.hpp"
 
-namespace px3_embedded {
+namespace px3_embedded
+{
 
 // ピン番号（以前の px3 と同じ）
 inline constexpr int SERVO_X_PIN = 10;
@@ -19,13 +20,14 @@ inline constexpr int SERVO_Y_PIN = 9;
 
 // Telemetrix command IDs (Telemetrix4Arduino)
 inline constexpr uint8_t CMD_SERVO_ATTACH = 7;
-inline constexpr uint8_t CMD_SERVO_WRITE = 8;
+inline constexpr uint8_t CMD_SERVO_WRITE  = 8;
 inline constexpr uint8_t CMD_SERVO_DETACH = 9;
 
 // Telemetrix のシリアル送信クラス
-class TelemetrixSerial {
+class TelemetrixSerial
+{
 public:
-  TelemetrixSerial(const std::string &port, int baudrate);
+  TelemetrixSerial(const std::string& port, int baudrate);
   ~TelemetrixSerial();
 
   void servo_attach(uint8_t pin, uint16_t min_pulse, uint16_t max_pulse);
@@ -36,8 +38,8 @@ public:
 
 private:
   void open_port();
-  void write_all(const uint8_t *data, size_t len);
-  void send_command(const std::vector<uint8_t> &cmd_without_len);
+  void write_all(const uint8_t* data, size_t len);
+  void send_command(const std::vector<uint8_t>& cmd_without_len);
   void stop_drain_thread();
 
 private:
@@ -51,7 +53,8 @@ private:
 };
 
 // px3 ノード（以前の AngleForwarder 相当）
-class Px3ServoNode : public rclcpp::Node {
+class Px3ServoNode : public rclcpp::Node
+{
 public:
   Px3ServoNode();
   ~Px3ServoNode() override;
@@ -68,4 +71,5 @@ private:
   rclcpp::Subscription<custom_msgs::msg::AbsResult>::SharedPtr sub_;
 };
 
-} // namespace px3_embedded
+}  // namespace px3_embedded
+

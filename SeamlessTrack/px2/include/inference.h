@@ -13,15 +13,16 @@
 
 // --- OpenCV ---
 #include <opencv2/core.hpp>
+#include <opencv2/videoio.hpp>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/imgcodecs.hpp>
 
 // --- ROS2 ---
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
-#include "sensor_msgs/msg/image.hpp"   // /image_raw 受信用
 #include "custom_msgs/msg/abs_result.hpp"
-#include <cv_bridge/cv_bridge.h>        // ROS Image → cv::Mat 変換用
+#include <sensor_msgs/msg/image.hpp>
+#include <cv_bridge/cv_bridge.h>
 
 // --- Project ---
 #include "yolo_inference.h"
@@ -29,7 +30,7 @@
 #include "vision/thirds_target.hpp"
 #include "control/axis_pd_controller.hpp"
 #include "vision/bbox_geometry.hpp"
-// ★ capture_settings.hpp は不要（カメラ操作は camera_node に移管）
+#include "vision/capture_settings.hpp"
 
 namespace onnx_inference
 {
@@ -63,16 +64,19 @@ private:
   std::condition_variable ack_cv_;
   bool ack_ready_ = false;
 
-  // /image_raw subscription（camera_node からフレームを受け取る）
+  // ===== Image subscription (from camera_publisher_cpp) =====
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub_;
-  rclcpp::CallbackGroup::SharedPtr image_cb_group_;
+  void image_callback(const sensor_msgs::msg::Image::SharedPtr msg);
+
+  // Thread-safe frame buffer
   std::mutex frame_mtx_;
+  std::condition_variable frame_cv_;
   cv::Mat latest_frame_;
-  std::atomic<bool> frame_ready_{false};
+  bool frame_ready_ = false;
 
   // ===== Config / resources =====
   std::string pkg_path = kPkgPath;
-  // ★ device_path, cv::VideoCapture cap_ は削除（camera_node が管理）
+  std::string device_path;
   std::unique_ptr<YoloDetect> yolo_;
 
   // ===== Flow / state =====
@@ -86,9 +90,8 @@ private:
   int watch_height_  = 240;
   double watch_fps_  = 2.0;
 
-  // ★ Fix: camera_pub の実出力解像度 640x480 に合わせたデフォルト値
-  int active_width_  = 640;
-  int active_height_ = 480;
+  int active_width_  = 1920;
+  int active_height_ = 1080;
   double active_fps_ = 30.0;
 
   // WATCH motion detection
@@ -98,6 +101,7 @@ private:
   cv::Mat prev_watch_gray_;
   int motion_streak_          = 0;
 
+  // COOLDOWN
   int no_det_frames_ = 0;
 
   // Servo state
@@ -116,7 +120,7 @@ private:
 
   // ===== Control params =====
   int    lost_max_frames_ = 15;
-  bool   save_frames_     = false;
+  bool   save_frames_     = false;   // PNG保存フラグ
   vision::thirds::ThirdsTarget thirds_target_ = vision::thirds::ThirdsTarget::CENTER;
   bool   preproc_enable_{false};
   double target_x = -1.0;
@@ -134,9 +138,9 @@ private:
   // ===== Main pipeline =====
   void callbackInference();
   void runPipelineLoop();
-  void imageCallback(const sensor_msgs::msg::Image::SharedPtr msg);
 
-  // helpers（applyCameraSettings は削除）
+  // helpers
+  bool waitForFrame(cv::Mat& frame, int timeout_ms = 1000);
   bool detectMotionByFrameDiff(const cv::Mat& frame_bgr);
   void enterWatchMode();
   void enterDetectTrackMode();
