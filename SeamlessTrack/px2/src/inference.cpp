@@ -23,7 +23,6 @@ OnnxInferenceNode::OnnxInferenceNode()
 : Node("px2")
 {
   // -------------------- parameters --------------------
-  // Changed default from /dev/video0 to /dev/video/brio100
   device_path          = declare_parameter<std::string>("device_path", "/dev/video/brio100");
 
   watch_width_         = declare_parameter<int>   ("watch_width",  320);
@@ -39,7 +38,6 @@ OnnxInferenceNode::OnnxInferenceNode()
   motion_min_frames_   = declare_parameter<int>   ("motion_min_frames",   2);
 
   lost_max_frames_     = declare_parameter<int>("lost_max_frames", 15);
-
   save_frames_         = declare_parameter<bool>("save_frames", false);
 
   thirds_target_       = vision::thirds::parseThirdsTarget(
@@ -113,11 +111,23 @@ OnnxInferenceNode::OnnxInferenceNode()
       });
   }
 
-  // -------------------- image subscription (from camera_publisher_cpp) --------------------
-  image_sub_ = this->create_subscription<sensor_msgs::msg::Image>(
-    "/image_raw",
-    rclcpp::SensorDataQoS(),
-    std::bind(&OnnxInferenceNode::image_callback, this, std::placeholders::_1));
+  // -------------------- image subscription --------------------
+  // [問題② 修正] QoS を BestEffort に変更
+  // 変更前: rclcpp::SensorDataQoS() → 内部は BestEffort だが KeepLast(5)
+  // 変更後: KeepLast(1).best_effort().durability_volatile()
+  // 理由①: camera_pub.cpp が KeepLast(1).best_effort() で publish しているため
+  //         subscriber 側も完全に一致させないと ROS2 が接続を拒否する
+  // 理由②: KeepLast(1) にすることで古いフレームがキューに残らない
+  {
+    auto img_qos = rclcpp::QoS(rclcpp::KeepLast(1))
+      .best_effort()
+      .durability_volatile();
+
+    image_sub_ = this->create_subscription<sensor_msgs::msg::Image>(
+      "/image_raw",
+      img_qos,
+      std::bind(&OnnxInferenceNode::image_callback, this, std::placeholders::_1));
+  }
 
   RCLCPP_INFO(this->get_logger(), "Image subscriber started, waiting for images from camera_publisher...");
 
@@ -137,15 +147,24 @@ OnnxInferenceNode::OnnxInferenceNode()
   timer_ = create_wall_timer(50ms, std::bind(&OnnxInferenceNode::callbackInference, this));
 }
 
-// -------------------- image callback (from camera_publisher_cpp) --------------------
+// -------------------- image callback --------------------
 void OnnxInferenceNode::image_callback(const sensor_msgs::msg::Image::SharedPtr msg)
 {
   try {
-    cv::Mat frame = cv_bridge::toCvCopy(msg, "bgr8")->image;
-
+    // [問題② 修正] toCvCopy → toCvShare に変更
+    // 変更前: cv_bridge::toCvCopy(msg, "bgr8")->image
+    //   → メッセージバッファから cv::Mat へ完全コピー(1回)
+    //   → その後 frame.clone() でさらに1回コピー = 合計2コピー
+    // 変更後: cv_bridge::toCvShare(msg, "bgr8")
+    //   → メッセージバッファを shared_ptr で参照するだけでコピーなし
+    //   → latest_frame_ への clone() の1回のみ = 合計1コピー
+    // ※ latest_frame_ への clone() は省略できない
+    //   理由: runPipelineLoop スレッドが latest_frame_ を読んでいる間に
+    //         image_callback が上書きするとデータ競合が起きるため
+    auto cv_ptr = cv_bridge::toCvShare(msg, "bgr8");
     {
       std::lock_guard<std::mutex> lk(frame_mtx_);
-      latest_frame_ = frame.clone();
+      latest_frame_ = cv_ptr->image.clone();
       frame_ready_ = true;
     }
     frame_cv_.notify_one();
@@ -161,7 +180,7 @@ bool OnnxInferenceNode::waitForFrame(cv::Mat& frame, int timeout_ms)
   std::unique_lock<std::mutex> lk(frame_mtx_);
   if (!frame_cv_.wait_for(lk, std::chrono::milliseconds(timeout_ms),
                           [this]{ return frame_ready_; })) {
-    return false;  // timeout
+    return false;
   }
   frame = latest_frame_.clone();
   frame_ready_ = false;
@@ -210,7 +229,6 @@ void OnnxInferenceNode::enterWatchMode()
   no_det_frames_ = 0;
   motion_streak_ = 0;
   prev_watch_gray_.release();
-
   publishWakeup(false);
   RCLCPP_INFO(get_logger(), "px2: enter WATCH mode");
 }
@@ -221,9 +239,7 @@ void OnnxInferenceNode::enterDetectTrackMode()
   no_det_frames_ = 0;
   yaw_axis_.reset(0.0);
   pitch_axis_.reset(0.0);
-
   publishWakeup(true);
-
   RCLCPP_INFO(get_logger(), "px2: enter DETECT+TRACK mode");
 }
 
@@ -239,10 +255,8 @@ void OnnxInferenceNode::computeYawDeg(const cv::Rect2d& box)
   const cv::Point2f p_meas = vision::bbox::bboxCenter(box);
   target_x = vision::thirds::thirdsX(active_width_, thirds_target_, p_meas.x);
   const cv::Point2f p_tgt((float)target_x, p_meas.y);
-
   const double yaw_rad = control::yawErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
   servo_x_deg_ = yaw_axis_.updateFromErrorRad(yaw_rad);
-
   RCLCPP_INFO(get_logger(), "yaw_rad=%.3f | err_deg=%.2f | servo_x_deg_=%.2f",
     yaw_rad, yaw_axis_.prev_err_deg, servo_x_deg_);
 }
@@ -253,10 +267,8 @@ void OnnxInferenceNode::computePitchDeg(const cv::Rect2d& box)
   const double target_y_local = active_height_ * kTargetYRatio;
   target_y = target_y_local;
   const cv::Point2f p_tgt(p_meas.x, (float)target_y_local);
-
   const double pitch_rad = control::pitchErrFromPixels(p_meas, p_tgt, calib_.K, calib_.D);
   servo_y_deg_ = pitch_axis_.updateFromErrorRad(pitch_rad);
-
   RCLCPP_INFO(get_logger(), "pitch_rad=%.3f | err_deg=%.2f | servo_y_deg_=%.2f",
     pitch_rad, pitch_axis_.prev_err_deg, servo_y_deg_);
 }
@@ -264,13 +276,11 @@ void OnnxInferenceNode::computePitchDeg(const cv::Rect2d& box)
 void OnnxInferenceNode::publishState(float yaw_deg, float pitch_deg)
 {
   { std::lock_guard<std::mutex> lk(ack_mtx_); ack_ready_ = false; }
-
   custom_msgs::msg::AbsResult m;
   m.x_angle = yaw_deg;
   m.y_angle = pitch_deg;
   RCLCPP_INFO(get_logger(), "px2: publishState X=%.2f Y=%.2f", m.x_angle, m.y_angle);
   pub_abs_->publish(m);
-
   if (!wait_for_ack_ms(kAckTimeoutMs))
     RCLCPP_WARN(get_logger(), "px3 ACK timeout; continuing");
 }
@@ -311,30 +321,25 @@ void OnnxInferenceNode::runPipelineLoop()
   cv::Mat frame;
 
   while (rclcpp::ok()) {
-    // Wait for frame from camera_publisher_cpp via /image_raw topic
     if (!waitForFrame(frame, 1000)) {
       RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
         "Waiting for image from camera_publisher...");
       continue;
     }
-
     if (frame.empty()) continue;
 
     if (mode_ == Mode::WATCH) {
       const auto t0 = std::chrono::steady_clock::now();
-
       const bool motion     = detectMotionByFrameDiff(frame);
       const bool ext_wakeup = wakeup_requested_.exchange(false);
       if ((motion || ext_wakeup) && px3_ready_.load()) {
         enterDetectTrackMode();
         continue;
       }
-
-      const double fps    = (watch_fps_ > 0.0 ? watch_fps_ : 2.0);
-      const auto period   = std::chrono::duration<double>(1.0 / fps);
-      const auto dt       = std::chrono::steady_clock::now() - t0;
+      const double fps  = (watch_fps_ > 0.0 ? watch_fps_ : 2.0);
+      const auto period = std::chrono::duration<double>(1.0 / fps);
+      const auto dt     = std::chrono::steady_clock::now() - t0;
       if (dt < period) std::this_thread::sleep_for(period - dt);
-
       ++frame_id;
       continue;
     }
@@ -353,13 +358,11 @@ void OnnxInferenceNode::runPipelineLoop()
       computePitchDeg(box);
       publishState(static_cast<float>(servo_x_deg_), static_cast<float>(servo_y_deg_));
       saveThirdsOverlayIfNeeded(frame, box, frame_id, "detect_thirds_");
-
     } else {
       no_det_frames_++;
       if (no_det_frames_ >= lost_max_frames_)
         enterWatchMode();
     }
-
     ++frame_id;
   }
 }

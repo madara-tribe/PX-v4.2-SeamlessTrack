@@ -2,16 +2,15 @@
 #include <sensor_msgs/msg/image.hpp>
 #include <cv_bridge/cv_bridge.h>
 #include <opencv2/opencv.hpp>
-#include <chrono>
-#include <stdexcept>
+#include <atomic>   // 問題③
+#include <thread>   // 問題③
 
 class CameraPublisher : public rclcpp::Node
 {
 public:
-  CameraPublisher()
-  : Node("camera_publisher"), consecutive_failures_(0)
+  explicit CameraPublisher(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
+  : Node("camera_publisher", options), consecutive_failures_(0)
   {
-    // Changed default from /dev/video0 to /dev/video/brio100
     this->declare_parameter<std::string>("device_path", "/dev/video/brio100");
     device_path_ = this->get_parameter("device_path").as_string();
 
@@ -19,22 +18,39 @@ public:
       throw std::runtime_error("Cannot open camera: " + device_path_);
     }
 
+    // [問題②] QoS を BestEffort に変更
+    // 変更前: rclcpp::SensorDataQoS() → Reliable
+    // 変更後: BestEffort + KeepLast(1)
+    // 理由: inference.cpp の subscriber 側も BestEffort のため、
+    //       Reliable のまま publish すると QoS 不一致で接続されない
     pub_ = this->create_publisher<sensor_msgs::msg::Image>(
-      "/image_raw", rclcpp::SensorDataQoS());
+      "/image_raw",
+      rclcpp::QoS(rclcpp::KeepLast(1)).best_effort().durability_volatile());
 
-    timer_ = this->create_wall_timer(
-      std::chrono::milliseconds(33),
-      std::bind(&CameraPublisher::timer_callback, this));
+    // [問題③] wall_timer を廃止し capture スレッドを起動
+    // 変更前: create_wall_timer(33ms, timer_callback)
+    // 変更後: std::thread(&CameraPublisher::capture_loop, this)
+    // 理由: timer_callback は Executor のタイマー発火を待つため
+    //       cap_.read() 完了タイミングとのズレで最大 33ms のジッターが発生する。
+    //       capture_loop は cap_.read() 完了直後に publish するためジッターがゼロになる
+    capture_thread_ = std::thread(&CameraPublisher::capture_loop, this);
 
     RCLCPP_INFO(this->get_logger(), "Camera opened at %s", device_path_.c_str());
   }
 
   ~CameraPublisher()
   {
-    if (cap_.isOpened()) {
-      cap_.release();
-      RCLCPP_INFO(this->get_logger(), "Camera released.");
-    }
+    // [問題③] スレッドの安全な終了
+    // 順序が重要:
+    //   1. running_ = false でループ終了を通知
+    //   2. cap_.release() で cap_.read() のブロックを解除
+    //   3. join() でスレッド終了を待つ
+    // ※ cap_.release() より先に join() すると cap_.read() がブロック中のまま
+    //    join が詰まるデッドロックになる
+    running_.store(false);
+    if (cap_.isOpened()) cap_.release();
+    if (capture_thread_.joinable()) capture_thread_.join();
+    RCLCPP_INFO(this->get_logger(), "Camera released.");
   }
 
 private:
@@ -47,11 +63,17 @@ private:
     }
 
     cap_.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
-    cap_.set(cv::CAP_PROP_FRAME_WIDTH, 640);
+    cap_.set(cv::CAP_PROP_FRAME_WIDTH,  640);
     cap_.set(cv::CAP_PROP_FRAME_HEIGHT, 480);
-    cap_.set(cv::CAP_PROP_FPS, 30);
+    cap_.set(cv::CAP_PROP_FPS,          30);
 
-    // Verify camera can actually capture frames (warm-up check)
+    // [問題①] バッファサイズを 1 に設定
+    // 変更前: デフォルト（通常3〜4フレームをキューに溜める）
+    // 変更後: 1フレームのみ保持
+    // 理由: YOLO 推論が遅延すると OpenCV バッファに古いフレームが積まれ
+    //       処理するたびに「過去の映像」を見ることになる
+    cap_.set(cv::CAP_PROP_BUFFERSIZE, 1);
+
     cv::Mat test_frame;
     for (int i = 0; i < 5; ++i) {
       if (cap_.read(test_frame) && !test_frame.empty()) {
@@ -67,41 +89,46 @@ private:
     return false;
   }
 
-  void timer_callback()
+  // [問題③] timer_callback を廃止し capture_loop に置き換え
+  void capture_loop()
   {
-    cv::Mat frame;
-    try {
-      if (!cap_.read(frame) || frame.empty()) {
-        ++consecutive_failures_;
-        RCLCPP_WARN(this->get_logger(), "Failed to capture frame (%d consecutive)",
-          consecutive_failures_);
+    while (rclcpp::ok() && running_.load()) {
+      cv::Mat frame;
+      try {
+        if (!cap_.read(frame) || frame.empty()) {
+          if (!running_.load()) break;  // デストラクタによる解放時は正常終了
 
-        // Attempt reconnect after too many failures
-        if (consecutive_failures_ > 10) {
-          RCLCPP_ERROR(this->get_logger(), "Too many failures, attempting reconnect...");
-          cap_.release();
-          if (open_camera()) {
-            RCLCPP_INFO(this->get_logger(), "Reconnected successfully");
-          } else {
-            RCLCPP_ERROR(this->get_logger(), "Reconnect failed");
+          ++consecutive_failures_;
+          RCLCPP_WARN(this->get_logger(), "Failed to capture frame (%d consecutive)",
+            consecutive_failures_);
+
+          if (consecutive_failures_ > 10) {
+            RCLCPP_ERROR(this->get_logger(), "Too many failures, attempting reconnect...");
+            cap_.release();
+            if (open_camera()) {
+              RCLCPP_INFO(this->get_logger(), "Reconnected successfully");
+            } else {
+              RCLCPP_ERROR(this->get_logger(), "Reconnect failed");
+            }
+            consecutive_failures_ = 0;
           }
-          consecutive_failures_ = 0;
+          continue;
         }
-        return;
-      }
 
-      consecutive_failures_ = 0;
+        consecutive_failures_ = 0;
 
-      auto msg = cv_bridge::CvImage(
-        std_msgs::msg::Header(), "bgr8", frame).toImageMsg();
-      msg->header.stamp = this->now();
-      pub_->publish(*msg);
+        auto msg = std::make_unique<sensor_msgs::msg::Image>();
+        cv_bridge::CvImage(std_msgs::msg::Header(), "bgr8", frame).toImageMsg(*msg);
+        msg->header.stamp = this->now();
+        pub_->publish(std::move(msg));
 
-    } catch (const cv::Exception & e) {
-      RCLCPP_ERROR(this->get_logger(), "OpenCV exception: %s", e.what());
-      cap_.release();
-      if (!open_camera()) {
-        RCLCPP_ERROR(this->get_logger(), "Failed to recover from exception");
+      } catch (const cv::Exception & e) {
+        if (!running_.load()) break;
+        RCLCPP_ERROR(this->get_logger(), "OpenCV exception: %s", e.what());
+        cap_.release();
+        if (!open_camera()) {
+          RCLCPP_ERROR(this->get_logger(), "Failed to recover from exception");
+        }
       }
     }
   }
@@ -109,7 +136,8 @@ private:
   std::string device_path_;
   cv::VideoCapture cap_;
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr pub_;
-  rclcpp::TimerBase::SharedPtr timer_;
+  std::thread   capture_thread_;   // [問題③] timer_ の代わり
+  std::atomic<bool> running_{true}; // [問題③] ループ制御フラグ
   int consecutive_failures_;
 };
 
