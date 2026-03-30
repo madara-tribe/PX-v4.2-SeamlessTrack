@@ -1,6 +1,5 @@
 #include "inference.h"
-#include "px3_servo_node.h"
-#include "px_watch_node.h"
+#include "px3/px3_servo_node.h"
 
 #include <algorithm>
 #include <chrono>
@@ -342,7 +341,8 @@ int main(int argc, char * argv[])
 {
   rclcpp::init(argc, argv);
   try {
-    auto px3_node = std::make_shared<px3_embedded::Px3ServoNode>();
+    auto px3_node = std::make_shared<px3_embedded::Px3ServoNode>(
+      rclcpp::NodeOptions().use_global_arguments(false));
     auto px2_node = std::make_shared<onnx_inference::OnnxInferenceNode>();
 
     rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 4);

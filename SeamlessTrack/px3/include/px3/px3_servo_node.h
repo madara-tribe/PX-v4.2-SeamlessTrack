@@ -14,16 +14,13 @@
 namespace px3_embedded
 {
 
-// ピン番号（以前の px3 と同じ）
 inline constexpr int SERVO_X_PIN = 10;
 inline constexpr int SERVO_Y_PIN = 9;
 
-// Telemetrix command IDs (Telemetrix4Arduino)
 inline constexpr uint8_t CMD_SERVO_ATTACH = 7;
 inline constexpr uint8_t CMD_SERVO_WRITE  = 8;
 inline constexpr uint8_t CMD_SERVO_DETACH = 9;
 
-// Telemetrix のシリアル送信クラス
 class TelemetrixSerial
 {
 public:
@@ -52,11 +49,10 @@ private:
   std::atomic<bool> shutdown_done_{false};
 };
 
-// px3 ノード（以前の AngleForwarder 相当）
 class Px3ServoNode : public rclcpp::Node
 {
 public:
-  Px3ServoNode();
+  explicit Px3ServoNode(const rclcpp::NodeOptions& options = rclcpp::NodeOptions());
   ~Px3ServoNode() override;
 
 private:
@@ -72,4 +68,3 @@ private:
 };
 
 }  // namespace px3_embedded
-
