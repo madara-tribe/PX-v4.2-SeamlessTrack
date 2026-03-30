@@ -1,4 +1,4 @@
-#include "px3_servo_node.h"
+#include <px3/px3_servo_node.h>
 
 #include <algorithm>
 #include <chrono>
@@ -15,7 +15,6 @@ using namespace std::chrono_literals;
 namespace px3_embedded
 {
 
-// ===== internal helper (cpp に閉じる) =====
 static speed_t to_speed_t(int baudrate)
 {
   switch (baudrate) {
@@ -29,8 +28,6 @@ static speed_t to_speed_t(int baudrate)
       throw std::runtime_error("Unsupported baudrate (try 115200)");
   }
 }
-
-// ======================= TelemetrixSerial =======================
 
 TelemetrixSerial::TelemetrixSerial(const std::string& port, int baudrate)
 : port_(port), baudrate_(baudrate)
@@ -73,13 +70,11 @@ void TelemetrixSerial::shutdown()
 {
   if (shutdown_done_.exchange(true)) return;
 
-  // detach を確実に届ける（2回目起動の不安定化対策）
   try {
     servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
     servo_detach(static_cast<uint8_t>(SERVO_Y_PIN));
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
   } catch (...) {
-    // close優先
   }
 
   stop_drain_thread();
@@ -143,7 +138,6 @@ void TelemetrixSerial::send_command(const std::vector<uint8_t>& cmd_without_len)
   if (cmd_without_len.empty()) throw std::runtime_error("Empty command");
   if (cmd_without_len.size() > 255) throw std::runtime_error("Command too long");
 
-  // Telemetrix: 先頭に length を付ける
   std::vector<uint8_t> pkt;
   pkt.reserve(cmd_without_len.size() + 1);
   pkt.push_back(static_cast<uint8_t>(cmd_without_len.size()));
@@ -158,15 +152,13 @@ void TelemetrixSerial::stop_drain_thread()
   if (drain_thread_.joinable()) drain_thread_.join();
 }
 
-// ======================= Px3ServoNode =======================
-
-Px3ServoNode::Px3ServoNode()
-: Node("px3")
+Px3ServoNode::Px3ServoNode(const rclcpp::NodeOptions& options)
+: Node("px3", options)
 {
   const auto port = declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
   const auto baud = declare_parameter<int>("baudrate", 115200);
-  x_center_deg_        = declare_parameter<double>("x_center_deg",  90.0);
-  y_center_deg_        = declare_parameter<double>("y_center_deg",  60.0);
+  x_center_deg_   = declare_parameter<double>("x_center_deg", 90.0);
+  y_center_deg_   = declare_parameter<double>("y_center_deg", 60.0);
   double x_plus_min = 544;
   double x_plus_max = 2400;
   double y_plus_min = 544;
@@ -176,20 +168,18 @@ Px3ServoNode::Px3ServoNode()
   try {
     board_ = std::make_unique<TelemetrixSerial>(port, baud);
 
-    // Arduino reset待ち（送信前）
     std::this_thread::sleep_for(std::chrono::seconds(4));
 
-    // 前回状態の残りを消す（2回目起動の不安定化対策）
     board_->servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
     board_->servo_detach(static_cast<uint8_t>(SERVO_Y_PIN));
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
-    // attach（連打しない）
     board_->servo_attach(static_cast<uint8_t>(SERVO_X_PIN), x_plus_min, x_plus_max);
     board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), static_cast<int>(x_center_deg_));
     RCLCPP_INFO(get_logger(), "x_center_deg=%.3f was sent", x_center_deg_);
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
+
     board_->servo_attach(static_cast<uint8_t>(SERVO_Y_PIN), y_plus_min, y_plus_max);
     board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), static_cast<int>(y_center_deg_));
     RCLCPP_INFO(get_logger(), "y_center_deg=%.3f was sent", y_center_deg_);
@@ -197,24 +187,19 @@ Px3ServoNode::Px3ServoNode()
 
     init_ok = true;
     RCLCPP_INFO(get_logger(), "px3: serial OK");
-
   } catch (const std::exception& e) {
     RCLCPP_ERROR(get_logger(), "px3: serial init failed: %s", e.what());
   }
 
-  // px3_ready (latched)
   auto ready_qos = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
   ready_pub_ = create_publisher<std_msgs::msg::Bool>("px3_ready", ready_qos);
 
   std_msgs::msg::Bool ready_msg;
-  // 以前は常に True を投げていたが、統合後は init 成功時のみ True の方が安全
   ready_msg.data = init_ok;
   ready_pub_->publish(ready_msg);
 
-  // ACK publisher
   ack_pub_ = create_publisher<std_msgs::msg::Bool>("px3_ack", 10);
 
-  // Subscribe setpoints
   sub_ = create_subscription<custom_msgs::msg::AbsResult>(
     "inference", 10,
     std::bind(&Px3ServoNode::on_angle, this, std::placeholders::_1)
@@ -244,4 +229,4 @@ void Px3ServoNode::on_angle(const custom_msgs::msg::AbsResult::SharedPtr msg)
   ack_pub_->publish(ack);
 }
 
-} // namespace px3_embedded
+}  // namespace px3_embedded
