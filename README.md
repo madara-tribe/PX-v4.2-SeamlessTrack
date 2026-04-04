@@ -209,17 +209,3 @@ Gains are defined in `inference.h`. Recompile to change:
 | `kTargetYRatio` | `0.5` | Vertical target (0.5 = frame center) |
 
 ---
-
-## Roadmap
-
-- [ ] Jetson Orin migration + TensorRT engine export
-- [ ] Night Pattern-B: YOLO11n fine-tuned on LLVIP infrared dataset
-- [ ] RT-DETRv2-S transformer detection pipeline
-- [ ] PIR sensor hardware wakeup trigger (Method 3)
-- [ ] Domain-specific fine-tuning on PX-environment data
-
----
-
-## License
-
-See `LICENSE` for details.
