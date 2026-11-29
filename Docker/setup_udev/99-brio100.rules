@@ -1,7 +1,9 @@
+# Replace <YOUR_CAMERA_SERIAL> with the output of:
+#   udevadm info --query=property --name=/dev/video0 | grep ID_SERIAL_SHORT
 # Logitech Brio 100 - capture node only (stable symlink)
 # Removed systemd hook to avoid FOURCC conflict with camera_pub.cpp
 SUBSYSTEM=="video4linux", KERNEL=="video[0-9]*", \
   ATTRS{idVendor}=="046d", ATTRS{idProduct}=="094c", \
-  ATTRS{product}=="Brio 100", ATTRS{serial}=="2538ZBG1R588", \
+  ATTRS{product}=="Brio 100", ATTRS{serial}=="<YOUR_CAMERA_SERIAL>", \
   ATTR{index}=="0", \
   SYMLINK+="video/brio100", GROUP="video", MODE="0660"

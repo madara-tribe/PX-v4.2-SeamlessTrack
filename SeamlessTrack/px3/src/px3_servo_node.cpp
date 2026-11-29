@@ -12,63 +12,65 @@
 
 using namespace std::chrono_literals;
 
-namespace px3_embedded
-{
+namespace px3_embedded {
 
-static speed_t to_speed_t(int baudrate)
-{
+static speed_t to_speed_t(int baudrate) {
   switch (baudrate) {
-    case 9600:   return B9600;
-    case 19200:  return B19200;
-    case 38400:  return B38400;
-    case 57600:  return B57600;
-    case 115200: return B115200;
-    case 230400: return B230400;
-    default:
-      throw std::runtime_error("Unsupported baudrate (try 115200)");
+  case 9600:
+    return B9600;
+  case 19200:
+    return B19200;
+  case 38400:
+    return B38400;
+  case 57600:
+    return B57600;
+  case 115200:
+    return B115200;
+  case 230400:
+    return B230400;
+  default:
+    throw std::runtime_error("Unsupported baudrate (try 115200)");
   }
 }
 
-TelemetrixSerial::TelemetrixSerial(const std::string& port, int baudrate)
-: port_(port), baudrate_(baudrate)
-{
+TelemetrixSerial::TelemetrixSerial(const std::string &port, int baudrate)
+    : port_(port), baudrate_(baudrate) {
   open_port();
 }
 
-TelemetrixSerial::~TelemetrixSerial()
-{
-  try { shutdown(); } catch (...) {}
+TelemetrixSerial::~TelemetrixSerial() {
+  try {
+    shutdown();
+  } catch (...) {
+  }
 }
 
-void TelemetrixSerial::servo_attach(uint8_t pin, uint16_t min_pulse, uint16_t max_pulse)
-{
+void TelemetrixSerial::servo_attach(uint8_t pin, uint16_t min_pulse, uint16_t max_pulse) {
   std::vector<uint8_t> cmd = {
-    CMD_SERVO_ATTACH,
-    pin,
-    static_cast<uint8_t>((min_pulse >> 8) & 0xFF),
-    static_cast<uint8_t>( min_pulse       & 0xFF),
-    static_cast<uint8_t>((max_pulse >> 8) & 0xFF),
-    static_cast<uint8_t>( max_pulse       & 0xFF),
+      CMD_SERVO_ATTACH,
+      pin,
+      static_cast<uint8_t>((min_pulse >> 8) & 0xFF),
+      static_cast<uint8_t>(min_pulse & 0xFF),
+      static_cast<uint8_t>((max_pulse >> 8) & 0xFF),
+      static_cast<uint8_t>(max_pulse & 0xFF),
   };
   send_command(cmd);
 }
 
-void TelemetrixSerial::servo_write(uint8_t pin, int angle_deg)
-{
+void TelemetrixSerial::servo_write(uint8_t pin, int angle_deg) {
   angle_deg = std::clamp(angle_deg, 0, 180);
-  std::vector<uint8_t> cmd = { CMD_SERVO_WRITE, pin, static_cast<uint8_t>(angle_deg) };
+  std::vector<uint8_t> cmd = {CMD_SERVO_WRITE, pin, static_cast<uint8_t>(angle_deg)};
   send_command(cmd);
 }
 
-void TelemetrixSerial::servo_detach(uint8_t pin)
-{
-  std::vector<uint8_t> cmd = { CMD_SERVO_DETACH, pin };
+void TelemetrixSerial::servo_detach(uint8_t pin) {
+  std::vector<uint8_t> cmd = {CMD_SERVO_DETACH, pin};
   send_command(cmd);
 }
 
-void TelemetrixSerial::shutdown()
-{
-  if (shutdown_done_.exchange(true)) return;
+void TelemetrixSerial::shutdown() {
+  if (shutdown_done_.exchange(true))
+    return;
 
   try {
     servo_detach(static_cast<uint8_t>(SERVO_X_PIN));
@@ -85,11 +87,11 @@ void TelemetrixSerial::shutdown()
   }
 }
 
-void TelemetrixSerial::open_port()
-{
+void TelemetrixSerial::open_port() {
   fd_ = ::open(port_.c_str(), O_RDWR | O_NOCTTY | O_SYNC);
   if (fd_ < 0) {
-    throw std::runtime_error("Failed to open serial port: " + port_ + " (" + std::strerror(errno) + ")");
+    throw std::runtime_error("Failed to open serial port: " + port_ + " (" + std::strerror(errno) +
+                             ")");
   }
 
   termios tty{};
@@ -104,7 +106,7 @@ void TelemetrixSerial::open_port()
   tty.c_iflag &= ~IGNBRK;
   tty.c_lflag = 0;
   tty.c_oflag = 0;
-  tty.c_cc[VMIN]  = 0;
+  tty.c_cc[VMIN] = 0;
   tty.c_cc[VTIME] = 1;
 
   tty.c_iflag &= ~(IXON | IXOFF | IXANY);
@@ -120,23 +122,24 @@ void TelemetrixSerial::open_port()
   tcflush(fd_, TCIOFLUSH);
 }
 
-void TelemetrixSerial::write_all(const uint8_t* data, size_t len)
-{
+void TelemetrixSerial::write_all(const uint8_t *data, size_t len) {
   size_t off = 0;
   while (off < len) {
     ssize_t n = ::write(fd_, data + off, len - off);
     if (n < 0) {
-      if (errno == EINTR) continue;
+      if (errno == EINTR)
+        continue;
       throw std::runtime_error("Serial write failed: " + std::string(std::strerror(errno)));
     }
     off += static_cast<size_t>(n);
   }
 }
 
-void TelemetrixSerial::send_command(const std::vector<uint8_t>& cmd_without_len)
-{
-  if (cmd_without_len.empty()) throw std::runtime_error("Empty command");
-  if (cmd_without_len.size() > 255) throw std::runtime_error("Command too long");
+void TelemetrixSerial::send_command(const std::vector<uint8_t> &cmd_without_len) {
+  if (cmd_without_len.empty())
+    throw std::runtime_error("Empty command");
+  if (cmd_without_len.size() > 255)
+    throw std::runtime_error("Command too long");
 
   std::vector<uint8_t> pkt;
   pkt.reserve(cmd_without_len.size() + 1);
@@ -146,19 +149,17 @@ void TelemetrixSerial::send_command(const std::vector<uint8_t>& cmd_without_len)
   write_all(pkt.data(), pkt.size());
 }
 
-void TelemetrixSerial::stop_drain_thread()
-{
+void TelemetrixSerial::stop_drain_thread() {
   draining_.store(false);
-  if (drain_thread_.joinable()) drain_thread_.join();
+  if (drain_thread_.joinable())
+    drain_thread_.join();
 }
 
-Px3ServoNode::Px3ServoNode(const rclcpp::NodeOptions& options)
-: Node("px3", options)
-{
+Px3ServoNode::Px3ServoNode(const rclcpp::NodeOptions &options) : Node("px3", options) {
   const auto port = declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
   const auto baud = declare_parameter<int>("baudrate", 115200);
-  x_center_deg_   = declare_parameter<double>("x_center_deg", 90.0);
-  y_center_deg_   = declare_parameter<double>("y_center_deg", 60.0);
+  x_center_deg_ = declare_parameter<double>("x_center_deg", 90.0);
+  y_center_deg_ = declare_parameter<double>("y_center_deg", 60.0);
   double x_plus_min = 544;
   double x_plus_max = 2400;
   double y_plus_min = 544;
@@ -187,7 +188,7 @@ Px3ServoNode::Px3ServoNode(const rclcpp::NodeOptions& options)
 
     init_ok = true;
     RCLCPP_INFO(get_logger(), "px3: serial OK");
-  } catch (const std::exception& e) {
+  } catch (const std::exception &e) {
     RCLCPP_ERROR(get_logger(), "px3: serial init failed: %s", e.what());
   }
 
@@ -201,20 +202,18 @@ Px3ServoNode::Px3ServoNode(const rclcpp::NodeOptions& options)
   ack_pub_ = create_publisher<std_msgs::msg::Bool>("px3_ack", 10);
 
   sub_ = create_subscription<custom_msgs::msg::AbsResult>(
-    "inference", 10,
-    std::bind(&Px3ServoNode::on_angle, this, std::placeholders::_1)
-  );
+      "inference", 10, std::bind(&Px3ServoNode::on_angle, this, std::placeholders::_1));
 }
 
-Px3ServoNode::~Px3ServoNode()
-{
+Px3ServoNode::~Px3ServoNode() {
   try {
-    if (board_) board_->shutdown();
-  } catch (...) {}
+    if (board_)
+      board_->shutdown();
+  } catch (...) {
+  }
 }
 
-void Px3ServoNode::on_angle(const custom_msgs::msg::AbsResult::SharedPtr msg)
-{
+void Px3ServoNode::on_angle(const custom_msgs::msg::AbsResult::SharedPtr msg) {
   if (board_) {
     if (msg->x_angle != 0.0f) {
       board_->servo_write(static_cast<uint8_t>(SERVO_X_PIN), static_cast<int>(msg->x_angle));
@@ -229,4 +228,4 @@ void Px3ServoNode::on_angle(const custom_msgs::msg::AbsResult::SharedPtr msg)
   ack_pub_->publish(ack);
 }
 
-}  // namespace px3_embedded
+} // namespace px3_embedded

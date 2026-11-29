@@ -1,211 +1,134 @@
-# PX — Autonomous Pan-Tilt Person Tracker
+# PX v4.2 — SeamlessTrack
 
-> **Day Pattern-A**: Single RGB camera, motion-triggered wake-up, YOLOv7-Tiny + PD servo control  
-> Platform: Raspberry Pi 5 · ROS 2 · ONNX Runtime · Telemetrix Serial
+> **Archived.** This is an earlier version of the PX tracking system, kept as a development log.
+> The current version is **[PX v4.4 — Jetson Tracker](https://github.com/madara-tribe/PX-v4.4-JetsonTracker)**.
 
----
+PX v4.2 is a newer version of [v4.1 SmoothTrack](https://github.com/madara-tribe/PX-v4.1-SmoothTrack).
+It turns the one-axis tracker into a **two-axis pan-tilt tracker** and restructures the system:
+the servo node is rewritten in C++ and runs in the same process as the vision node, and a
+WATCH ↔ DETECT_TRACK state machine keeps the system idle until something moves.
 
-## Overview
+## What improved over v4.1
 
-PX is a self-contained pan-tilt camera tracking system that detects and follows people in real time. In **Day Pattern-A**, a single Raspberry Pi Camera V3 (RGB) handles both low-power motion detection and full-resolution YOLO inference. Two ROS 2 nodes run together in one process:
+| | v4.1 SmoothTrack | v4.2 SeamlessTrack |
+|---|---|---|
+| Axes | Pan only (1 servo) | Pan and tilt (2 servos, X = D10, Y = D9) |
+| Servo node (px3) | Python + Telemetrix library, separate process | C++ (`Px3ServoNode`). The Telemetrix serial protocol is implemented directly over POSIX serial |
+| Process layout | px2 and px3 as two processes | px2 and px3 in **one process**, one `MultiThreadedExecutor` (4 threads) |
+| Operating modes | Always detecting | **WATCH** (320×240, 2 fps, frame-difference motion check) ↔ **DETECT_TRACK** (1920×1080, 30 fps, YOLO) |
+| Control | Pixel error → angle, absolute command | Per-axis **PD controller** on a cumulative angle, with a per-frame step limit and clamping |
+| Pixel → angle | Small-angle `HFOV / width` | Camera intrinsics from a checkerboard calibration (`calib_result.yaml`), with a check of the calibrated resolution |
+| Gain tuning | By hand | Offline grid search over Kp / Kd on a recorded trajectory (`tools/gain_simulation/`) |
+| Wake-up sensor | — | First PIR watch node (`px_pir_cpp`, SB612B on D2). This became the PIR wake-up of v4.3 |
 
-| Node | Class | Role |
-|------|-------|------|
-| `px2` | `OnnxInferenceNode` | Camera capture, motion detection, YOLO inference, PD servo control |
-| `px3` | `Px3ServoNode` | Serial driver for pan-tilt servos via Telemetrix protocol |
+## What this version achieved
 
----
+- **Two-axis tracking.** Yaw and pitch errors are computed with the same geometry and sent as one `AbsResult` (x_angle, y_angle). The physical inversion of the tilt axis is handled only in px3.
+- **A cleaner node structure.** px2 (vision and control) and px3 (servo driver) are separate ROS 2 nodes with clear topics, but they share one process, so there is no extra process hop for each command.
+- **A C++ servo driver.** There is no C++ Telemetrix library, so the needed subset of the protocol was implemented in C++ (servo attach / write / detach in px3; pin mode and digital reports in `px_pir_cpp`). The firmware on the Arduino is unchanged.
+- **A state machine.** The system watches at low resolution and low frame rate, wakes up on motion (or on `/px_wakeup`), tracks, and returns to WATCH after `lost_max_frames` frames without a detection.
+- **Calibrated geometry and simulated gains.** The camera intrinsics and the PD gains were chosen from measurements and simulation, not by eye. See [docs/control_design.md](docs/control_design.md).
 
-## State Machine
-
-```
-┌──────────────────────────────────────────────────────────┐
-│  WATCH  (320×240 @ 2 fps)                                │
-│  Frame-differencing motion detection (low CPU load)      │
-└──────────────────┬───────────────────────────────────────┘
-                   │ motion detected  OR  px_wakeup=True
-                   ▼
-┌──────────────────────────────────────────────────────────┐
-│  DETECT+TRACK  (1920×1080 @ 30 fps)                      │
-│  YOLOv7-Tiny inference → PD control → servo command      │
-└──────────────────┬───────────────────────────────────────┘
-                   │ no detection for lost_max_frames frames
-                   └──────────────────────────────────────▶ WATCH
-```
-
----
-
-## Repository Structure
+## System
 
 ```
-.
-├── custom_msgs/                       # ROS 2 message definitions
-│   └── msg/AbsResult.msg              #   x_angle, y_angle (float32)
-├── px2/                               # Main inference package
-│   ├── src/
-│   │   ├── inference.cpp              #   OnnxInferenceNode: state machine, PD control
-│   │   └── yolo_inference.cpp         #   YoloDetect: ONNX session, pre/postprocess
-│   ├── include/
-│   │   ├── inference.h
-│   │   ├── yolo_inference.h
-│   │   ├── control/axis_pd_controller.hpp
-│   │   └── vision/                    #   calibration, bbox, thirds, capture utils
-│   ├── weights/
-│   │   ├── yolov7Tiny_640_640.onnx    #   COCO-pretrained model (640×640 input)
-│   │   └── calib_result.yaml          #   Camera K matrix + D distortion coefficients
-│   └── test/                          #   Calibration & servo test scripts
-├── px3/                               # Servo driver package
-│   └── src/px3_servo_node.cpp         #   TelemetrixSerial + Px3ServoNode
-└── px3_launch/
-    └── launch/px3_system_launch.py    #   System launch file
+            ┌──────────────────────── one process (MultiThreadedExecutor) ────────────────────────┐
+USB camera ─▶ px2: WATCH (motion) ↔ DETECT_TRACK (YOLOv7-tiny → PD) ──inference──▶ px3: Telemetrix ─┼─USB serial─▶ Arduino ─▶ pan / tilt servos
+            │                     ◀── px3_ack / px3_ready ────────────────────────────            │
+            └──────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
----
+### State machine
 
-## Hardware Requirements
-
-- **Raspberry Pi 5** (4 GB or 8 GB)
-- **Raspberry Pi Camera V3** (RGB, CSI)
-- **Pan-tilt servo mount** — standard PWM servos on pins X=10, Y=9
-- **Arduino-compatible MCU** running Telemetrix firmware, connected via USB (`/dev/ttyACM0`)
-
----
-
-## Build
-
-```bash
-cd /ros2_ws
-
-colcon build --packages-select custom_msgs
-source install/setup.bash
-
-colcon build --packages-select px3
-source install/setup.bash
-
-colcon build --packages-select px2
-source install/setup.bash
-
-colcon build --packages-select px3_launch
-source install/setup.bash
+```
+WATCH  (320×240 @ 2 fps, frame differencing)
+   │  motion detected  OR  /px_wakeup = true
+   ▼
+DETECT_TRACK  (1920×1080 @ 30 fps, YOLOv7-tiny → PD control → servo command)
+   │  no detection for lost_max_frames frames
+   └──────────────────────────────▶ WATCH
 ```
 
-> `px3` is compiled into the `px2` binary. Both nodes run in the same process via `MultiThreadedExecutor`.
-
----
-
-## Run
-
-**Default launch:**
-```bash
-ros2 launch px3_launch px3_system_launch.py
-```
-
-**Custom parameters:**
-```bash
-ros2 launch px3_launch px3_system_launch.py \
-  camera_path:=/dev/video0 \
-  serial_port:=/dev/ttyACM0 \
-  x_center_deg:=90.0 \
-  y_center_deg:=60.0 \
-  xmax:=180.0 xmin:=0.0 \
-  ymax:=90.0  ymin:=20.0 \
-  lost_max_frames:=15 \
-  thirds_target:=center \
-  save_frames:=false
-```
-
----
-
-## Launch Parameters
-
-### Camera
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `camera_path` | `/dev/video2` | V4L2 device path |
-| `watch_width` | `320` | Frame width in WATCH mode |
-| `watch_height` | `240` | Frame height in WATCH mode |
-| `watch_fps` | `2.0` | Capture FPS in WATCH mode |
-
-### Motion Detection
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `motion_diff_thresh` | `25` | Pixel intensity threshold for absdiff (0–255) |
-| `motion_ratio_thresh` | `0.01` | Minimum ratio of changed pixels to trigger wakeup |
-| `motion_min_frames` | `2` | Consecutive frames with motion required before wakeup |
-
-### Tracking
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `lost_max_frames` | `15` | Frames without detection before returning to WATCH |
-| `thirds_target` | `center` | Horizontal target: `center`, `left`, or `right` |
-| `save_frames` | `false` | Save annotated debug PNGs to `px2/data/` |
-
-### Servo Range
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `xmax` / `xmin` | `350.0` / `0.0` | Yaw angle limits (degrees) |
-| `ymax` / `ymin` | `90.0` / `20.0` | Pitch angle limits (degrees) |
-| `x_center_deg` | `30.0` | Yaw home position |
-| `y_center_deg` | `20.0` | Pitch home position |
-
-### Serial
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `serial_port` | `/dev/ttyACM0` | Telemetrix Arduino serial port |
-| `baudrate` | `115200` | Serial baud rate |
-
----
-
-## ROS 2 Topics
+### ROS 2 topics
 
 | Topic | Type | Direction | Description |
-|-------|------|-----------|-------------|
-| `inference` | `custom_msgs/AbsResult` | px2 → px3 | Absolute servo angles |
-| `px3_ack` | `std_msgs/Bool` | px3 → px2 | ACK after servo command |
-| `px3_ready` | `std_msgs/Bool` | px3 → px2 | Latched: hardware ready |
-| `px_wakeup` | `std_msgs/Bool` | external | Force DETECT+TRACK mode |
+|---|---|---|---|
+| `inference` | `custom_msgs/AbsResult` | px2 → px3 | Absolute servo angles (x_angle, y_angle, degrees) |
+| `px3_ack` | `std_msgs/Bool` | px3 → px2 | ACK after a servo command |
+| `px3_ready` | `std_msgs/Bool` | px3 → px2 | Latched: servo hardware is ready |
+| `px_wakeup` | `std_msgs/Bool` | external → px2 | Force DETECT_TRACK mode |
 
-**Force wakeup from terminal:**
+## Hardware
+
+- Ubuntu PC (inference on CPU, ONNX Runtime), ROS 2 Foxy in Docker (Ubuntu 20.04)
+- USB camera: Logitech Brio 100 (udev rule in `Docker/setup_udev/`)
+- Arduino UNO running Telemetrix4Arduino, USB serial `/dev/ttyACM0`
+- Two hobby servos on a pan-tilt mount: X (pan) = D10, Y (tilt) = D9
+- Optional: PIR sensor SB612B on D2 (for `px_pir_cpp`)
+
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `SeamlessTrack/px2` | `OnnxInferenceNode`: camera, motion check, YOLO, PD control (`include/control/axis_pd_controller.hpp`), calibration loader (`include/vision/`) |
+| `SeamlessTrack/px3` | `Px3ServoNode` and `TelemetrixSerial` (C++) |
+| `SeamlessTrack/px3_launch` | `px3_system_launch.py` |
+| `SeamlessTrack/custom_msgs` | `AbsResult.msg` |
+| `SeamlessTrack/px_pir_cpp` | PIR watch node (prototype) |
+| `legacy/` | Intermediate C++ servo nodes from the Python → C++ move ([legacy/README.md](legacy/README.md)) |
+| `tools/camera_calibration` | Checkerboard capture, intrinsic calibration and validation scripts |
+| `tools/servo_calibration` | Servo range / backlash test tools |
+| `tools/gain_simulation` | Offline PD gain search |
+| `docs/` | [Control design notes](docs/control_design.md), [development log](docs/dev-log/README.md) |
+| `Docker/`, `bash/` | Build and run scripts |
+
+## Build and run (for reference)
+
+Model files are not included. Put `yolov7Tiny_640_640.onnx` (640×640, COCO) in `SeamlessTrack/px2/weights/`.
+The camera calibration `calib_result.yaml` is in the same folder; recalibrate if you change `active_width` / `active_height`.
+
+```bash
+cd Docker && make run                     # builds the image "test"
+PX_WORKSPACE=/path/to/ros2_ws ./run.sh    # starts the container
+# inside the container
+colcon build --packages-select custom_msgs px3 px2 px3_launch && source install/setup.bash
+./bash/run.sh                             # ros2 launch px3_launch px3_system_launch.py ...
+```
+
+Force a wake-up from another terminal:
+
 ```bash
 ros2 topic pub --once /px_wakeup std_msgs/msg/Bool '{data: true}'
 ```
 
----
+### Main launch parameters
 
-## Camera Calibration
+| Parameter | Default | Description |
+|---|---|---|
+| `camera_path` | `/dev/video2` | V4L2 device |
+| `watch_width` / `watch_height` / `watch_fps` | 320 / 240 / 2.0 | Camera setting in WATCH |
+| `motion_diff_thresh` | 25 | Pixel threshold for frame differencing (0–255) |
+| `motion_ratio_thresh` | 0.01 | Ratio of changed pixels that counts as motion |
+| `motion_min_frames` | 2 | Frames with motion needed to wake up |
+| `lost_max_frames` | 15 | Frames without detection before returning to WATCH |
+| `thirds_target` | `center` | Horizontal setpoint: `center`, `left` or `right` |
+| `xmin` / `xmax`, `ymin` / `ymax` | 0 / 350, 20 / 90 | Servo limits (degrees) |
+| `x_center_deg` / `y_center_deg` | 30 / 20 | Home position (degrees) |
+| `serial_port` / `baudrate` | `/dev/ttyACM0` / 115200 | Arduino serial |
 
-The system requires a calibration file at `px2/weights/calib_result.yaml` matching the active resolution (default 1920×1080):
+PD gains are constants in `px2/include/inference.h`: Kp = 0.6, Kd = 0.6 for both axes, `MAX_STEP` = 5° per frame.
+(In v4.3 these settings caused a pendulum-like oscillation, which was fixed there.)
 
-```bash
-python3 px2/test/single_calibrate.py
-```
+## PX evolution
 
-> Recalibrate if `active_width` or `active_height` is changed.
+| Version | What changed | Hardware |
+|---|---|---|
+| v4.0 DeepTrack | First end-to-end pipeline: YOLOv7-tiny + MiDaS depth → 1-axis servo | PC, USB camera, Arduino |
+| v4.1 SmoothTrack | Pixel-to-angle control (no depth model), SORT tracker, ACK handshake | PC, Logitech Brio, Arduino |
+| **v4.2 SeamlessTrack (this repo)** | 2-axis pan-tilt, servo node rewritten in C++, WATCH ↔ DETECT_TRACK state machine | PC, Logitech Brio, Arduino |
+| v4.3 SensorField | PIR wake-up, day/night patterns (A/B/C), CI and simulation tests | PC, Brio or IR camera, Arduino, PIR |
+| v4.4 Jetson Tracker | Runs on Jetson Orin Nano, TensorRT FP16 (about 10 ms per frame) | Jetson Orin Nano, IR camera, Arduino, PIR |
 
----
+## License
 
-## YOLO Model
-
-| Property | Value |
-|----------|-------|
-| File | `px2/weights/yolov7Tiny_640_640.onnx` |
-| Input | 640×640 letterboxed, RGB, float32 |
-| Backend | ONNX Runtime CPU |
-| Training data | COCO (80 classes) |
-| Target class | `person` (configurable via `TARGET` in `yolo_inference.cpp`) |
-| Confidence threshold | 0.25 (ACCURACY define) |
-
----
-
-## PD Controller
-
-Gains are defined in `inference.h`. Recompile to change:
-
-| Constant | Default | Effect |
-|----------|---------|--------|
-| `kp_yaw_` / `kp_pitch_` | `0.6` | Proportional gain — higher = faster centering |
-| `kd_yaw_` / `kd_pitch_` | `0.6` | Derivative gain — dampens overshoot |
-| `MAX_STEP` | `5.0 deg/frame` | Maximum per-frame servo movement |
-| `kTargetYRatio` | `0.5` | Vertical target (0.5 = frame center) |
-
----
+MIT. See [LICENSE](LICENSE). The Arduino runs Telemetrix4Arduino (GNU AGPL v3, https://github.com/MrYsLab/Telemetrix4Arduino), which is not included here.

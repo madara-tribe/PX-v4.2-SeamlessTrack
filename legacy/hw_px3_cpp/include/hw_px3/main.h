@@ -10,24 +10,22 @@
 // ★これが必要：speed_t 定義
 #include <termios.h>
 
+#include "custom_msgs/msg/abs_result.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
-#include "custom_msgs/msg/abs_result.hpp"
 
-namespace hw_px3
-{
+namespace hw_px3 {
 
 inline constexpr int SERVO_X_PIN = 10;
 inline constexpr int SERVO_Y_PIN = 9;
 
 inline constexpr uint8_t CMD_SERVO_ATTACH = 7;
-inline constexpr uint8_t CMD_SERVO_WRITE  = 8;
+inline constexpr uint8_t CMD_SERVO_WRITE = 8;
 inline constexpr uint8_t CMD_SERVO_DETACH = 9;
 
-class TelemetrixSerial
-{
+class TelemetrixSerial {
 public:
-  TelemetrixSerial(const std::string & port, int baudrate);
+  TelemetrixSerial(const std::string &port, int baudrate);
   ~TelemetrixSerial();
 
   void servo_attach(uint8_t pin, uint16_t min_pulse, uint16_t max_pulse);
@@ -40,8 +38,8 @@ private:
   static speed_t to_speed_t(int baudrate);
 
   void open_port();
-  void write_all(const uint8_t * data, size_t len);
-  void send_command(const std::vector<uint8_t> & cmd_without_len);
+  void write_all(const uint8_t *data, size_t len);
+  void send_command(const std::vector<uint8_t> &cmd_without_len);
 
   void drain_tx();
 
@@ -58,8 +56,7 @@ private:
   std::atomic<bool> shutdown_done_{false};
 };
 
-class AngleForwarder : public rclcpp::Node
-{
+class AngleForwarder : public rclcpp::Node {
 public:
   AngleForwarder();
   ~AngleForwarder() override;
@@ -77,5 +74,4 @@ private:
   rclcpp::Subscription<custom_msgs::msg::AbsResult>::SharedPtr sub_;
 };
 
-}  // namespace hw_px3
-
+} // namespace hw_px3
