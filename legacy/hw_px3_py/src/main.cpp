@@ -1,22 +1,22 @@
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
-#include <string>
-#include <vector>
-#include <thread>
-#include <atomic>
 #include <memory>
 #include <stdexcept>
-#include <algorithm>
+#include <string>
+#include <thread>
+#include <vector>
 
-#include <unistd.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <termios.h>
-#include <errno.h>
+#include <unistd.h>
 
+#include "custom_msgs/msg/abs_result.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
-#include "custom_msgs/msg/abs_result.hpp"
 
 using namespace std::chrono_literals;
 
@@ -26,20 +26,21 @@ static constexpr int SERVO_Y_PIN = 9;
 // Telemetrix command IDs (Telemetrix4Arduino)
 // SERVO_ATTACH=7, SERVO_WRITE=8, SERVO_DETACH=9
 static constexpr uint8_t CMD_SERVO_ATTACH = 7;
-static constexpr uint8_t CMD_SERVO_WRITE  = 8;
+static constexpr uint8_t CMD_SERVO_WRITE = 8;
 static constexpr uint8_t CMD_SERVO_DETACH = 9;
 
 class TelemetrixSerial {
 public:
-  TelemetrixSerial(const std::string& port, int baudrate)
-  : port_(port), baudrate_(baudrate)
-  {
+  TelemetrixSerial(const std::string &port, int baudrate) : port_(port), baudrate_(baudrate) {
     open_port();
     start_drain_thread();
   }
 
   ~TelemetrixSerial() {
-    try { shutdown(); } catch (...) {}
+    try {
+      shutdown();
+    } catch (...) {
+    }
   }
 
   void servo_attach(uint8_t pin, uint16_t min_pulse, uint16_t max_pulse) {
@@ -48,12 +49,12 @@ public:
     // minpulse=(buf[1]<<8)+buf[2]
     // maxpulse=(buf[3]<<8)+buf[4]
     std::vector<uint8_t> cmd = {
-      CMD_SERVO_ATTACH,
-      pin,
-      static_cast<uint8_t>((min_pulse >> 8) & 0xFF),
-      static_cast<uint8_t>( min_pulse       & 0xFF),
-      static_cast<uint8_t>((max_pulse >> 8) & 0xFF),
-      static_cast<uint8_t>( max_pulse       & 0xFF),
+        CMD_SERVO_ATTACH,
+        pin,
+        static_cast<uint8_t>((min_pulse >> 8) & 0xFF),
+        static_cast<uint8_t>(min_pulse & 0xFF),
+        static_cast<uint8_t>((max_pulse >> 8) & 0xFF),
+        static_cast<uint8_t>(max_pulse & 0xFF),
     };
     send_command(cmd);
   }
@@ -61,19 +62,12 @@ public:
   void servo_write(uint8_t pin, int angle_deg) {
     // Python版は int(msg.x_angle) を送っているので、ここも int→0..180にクランプして送る
     angle_deg = std::clamp(angle_deg, 0, 180);
-    std::vector<uint8_t> cmd = {
-      CMD_SERVO_WRITE,
-      pin,
-      static_cast<uint8_t>(angle_deg)
-    };
+    std::vector<uint8_t> cmd = {CMD_SERVO_WRITE, pin, static_cast<uint8_t>(angle_deg)};
     send_command(cmd);
   }
 
   void servo_detach(uint8_t pin) {
-    std::vector<uint8_t> cmd = {
-      CMD_SERVO_DETACH,
-      pin
-    };
+    std::vector<uint8_t> cmd = {CMD_SERVO_DETACH, pin};
     send_command(cmd);
   }
 
@@ -102,25 +96,31 @@ public:
     }
   }
 
-
 private:
   static speed_t to_speed_t(int baudrate) {
     switch (baudrate) {
-      case 9600:   return B9600;
-      case 19200:  return B19200;
-      case 38400:  return B38400;
-      case 57600:  return B57600;
-      case 115200: return B115200;
-      case 230400: return B230400;
-      default:
-        throw std::runtime_error("Unsupported baudrate (try 115200)");
+    case 9600:
+      return B9600;
+    case 19200:
+      return B19200;
+    case 38400:
+      return B38400;
+    case 57600:
+      return B57600;
+    case 115200:
+      return B115200;
+    case 230400:
+      return B230400;
+    default:
+      throw std::runtime_error("Unsupported baudrate (try 115200)");
     }
   }
 
   void open_port() {
     fd_ = ::open(port_.c_str(), O_RDWR | O_NOCTTY | O_SYNC);
     if (fd_ < 0) {
-      throw std::runtime_error("Failed to open serial port: " + port_ + " (" + std::strerror(errno) + ")");
+      throw std::runtime_error("Failed to open serial port: " + port_ + " (" +
+                               std::strerror(errno) + ")");
     }
 
     termios tty{};
@@ -132,18 +132,18 @@ private:
     cfsetispeed(&tty, to_speed_t(baudrate_));
 
     // raw-ish
-    tty.c_cflag = (tty.c_cflag & ~CSIZE) | CS8;  // 8-bit chars
+    tty.c_cflag = (tty.c_cflag & ~CSIZE) | CS8; // 8-bit chars
     tty.c_iflag &= ~IGNBRK;
-    tty.c_lflag = 0;                              // no signaling chars, no echo, no canonical processing
-    tty.c_oflag = 0;                              // no remapping, no delays
-    tty.c_cc[VMIN]  = 0;                          // non-blocking read
-    tty.c_cc[VTIME] = 1;                          // 0.1s read timeout
+    tty.c_lflag = 0;     // no signaling chars, no echo, no canonical processing
+    tty.c_oflag = 0;     // no remapping, no delays
+    tty.c_cc[VMIN] = 0;  // non-blocking read
+    tty.c_cc[VTIME] = 1; // 0.1s read timeout
 
-    tty.c_iflag &= ~(IXON | IXOFF | IXANY);       // shut off xon/xoff ctrl
-    tty.c_cflag |= (CLOCAL | CREAD);              // ignore modem controls, enable reading
-    tty.c_cflag &= ~(PARENB | PARODD);            // no parity
-    tty.c_cflag &= ~CSTOPB;                       // 1 stop bit
-    tty.c_cflag &= ~CRTSCTS;                      // no hw flow control
+    tty.c_iflag &= ~(IXON | IXOFF | IXANY); // shut off xon/xoff ctrl
+    tty.c_cflag |= (CLOCAL | CREAD);        // ignore modem controls, enable reading
+    tty.c_cflag &= ~(PARENB | PARODD);      // no parity
+    tty.c_cflag &= ~CSTOPB;                 // 1 stop bit
+    tty.c_cflag &= ~CRTSCTS;                // no hw flow control
 
     if (tcsetattr(fd_, TCSANOW, &tty) != 0) {
       throw std::runtime_error("tcsetattr failed: " + std::string(std::strerror(errno)));
@@ -152,19 +152,20 @@ private:
     tcflush(fd_, TCIOFLUSH);
   }
 
-  void write_all(const uint8_t* data, size_t len) {
+  void write_all(const uint8_t *data, size_t len) {
     size_t off = 0;
     while (off < len) {
       ssize_t n = ::write(fd_, data + off, len - off);
       if (n < 0) {
-        if (errno == EINTR) continue;
+        if (errno == EINTR)
+          continue;
         throw std::runtime_error("Serial write failed: " + std::string(std::strerror(errno)));
       }
       off += static_cast<size_t>(n);
     }
   }
 
-  void send_command(const std::vector<uint8_t>& cmd_without_len) {
+  void send_command(const std::vector<uint8_t> &cmd_without_len) {
     // Telemetrix パケットは先頭に「長さ（=この後ろのバイト数）」を付ける
     // Python実装も command.insert(0, len(command)) をして送る :contentReference[oaicite:1]{index=1}
     if (cmd_without_len.empty()) {
@@ -187,7 +188,8 @@ private:
     drain_thread_ = std::thread([this]() {
       uint8_t buf[256];
       while (draining_.load()) {
-        if (fd_ < 0) break;
+        if (fd_ < 0)
+          break;
         ssize_t n = ::read(fd_, buf, sizeof(buf));
         if (n > 0) {
           // 受信は今は使わないので捨てる（バッファ詰まり予防）
@@ -205,11 +207,12 @@ private:
     }
   }
   void drain_tx() {
-      if (fd_ >= 0) {
-        // 送信バッファが空になるまで待つ（最後のDETACH等が落ちるのを防ぐ）
-        tcdrain(fd_);
-      }
+    if (fd_ >= 0) {
+      // 送信バッファが空になるまで待つ（最後のDETACH等が落ちるのを防ぐ）
+      tcdrain(fd_);
     }
+  }
+
 private:
   std::string port_;
   int baudrate_{115200};
@@ -222,9 +225,7 @@ private:
 
 class AngleForwarder : public rclcpp::Node {
 public:
-  AngleForwarder()
-  : Node("px3")
-  {
+  AngleForwarder() : Node("px3") {
     // --- Parameters (Python版と同名) ---
     this->declare_parameter<std::string>("serial_port", "/dev/ttyACM0");
     this->declare_parameter<int>("baudrate", 115200);
@@ -259,11 +260,9 @@ public:
       board_->servo_write(static_cast<uint8_t>(SERVO_Y_PIN), static_cast<int>(y_center_deg_));
       std::this_thread::sleep_for(std::chrono::milliseconds(30));
 
-
-      RCLCPP_INFO(get_logger(),
-        "px3: opened serial %s; Xcentered to %.1f°; Ycentered to %.1f°",
-        port.c_str(), x_center_deg_, y_center_deg_);
-    } catch (const std::exception& e) {
+      RCLCPP_INFO(get_logger(), "px3: opened serial %s; Xcentered to %.1f°; Ycentered to %.1f°",
+                  port.c_str(), x_center_deg_, y_center_deg_);
+    } catch (const std::exception &e) {
       RCLCPP_ERROR(get_logger(), "px3: serial init failed: %s", e.what());
     }
 
@@ -281,15 +280,15 @@ public:
 
     // --- Subscribe to setpoints (AbsResult) ---
     sub_ = this->create_subscription<custom_msgs::msg::AbsResult>(
-      "inference", 10,
-      std::bind(&AngleForwarder::on_angle, this, std::placeholders::_1)
-    );
+        "inference", 10, std::bind(&AngleForwarder::on_angle, this, std::placeholders::_1));
   }
 
   ~AngleForwarder() override {
     try {
-      if (board_) board_->shutdown();
-    } catch (...) {}
+      if (board_)
+        board_->shutdown();
+    } catch (...) {
+    }
   }
 
 private:
@@ -308,6 +307,7 @@ private:
     ack.data = true;
     ack_pub_->publish(ack);
   }
+
 private:
   double x_center_deg_{20.0};
   double y_center_deg_{40.0};
@@ -318,7 +318,7 @@ private:
   rclcpp::Subscription<custom_msgs::msg::AbsResult>::SharedPtr sub_;
 };
 
-int main(int argc, char** argv) {
+int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
 
   auto node = std::make_shared<AngleForwarder>();
@@ -331,4 +331,3 @@ int main(int argc, char** argv) {
   rclcpp::shutdown();
   return 0;
 }
-

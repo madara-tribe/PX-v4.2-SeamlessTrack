@@ -37,5 +37,5 @@ docker run -it --rm \
   --volume="/tmp/.X11-unix:/tmp/.X11-unix:rw" \
   --device="${BRIO_DEV}:/dev/video/brio100" \
   --group-add video \
-  -v /home/hagi/Downloads/place/:/ros2_ws \
+  -v "${PX_WORKSPACE:?Set PX_WORKSPACE to your ROS 2 workspace path}":/ros2_ws \
   test:latest
