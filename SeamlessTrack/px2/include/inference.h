@@ -4,44 +4,42 @@
 // --- Standard library ---
 #include <atomic>
 #include <condition_variable>
+#include <filesystem>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
-#include <filesystem>
 
 // --- OpenCV ---
 #include <opencv2/core.hpp>
-#include <opencv2/videoio.hpp>
-#include <opencv2/imgproc.hpp>
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+#include <opencv2/videoio.hpp>
 
 // --- ROS2 ---
+#include "custom_msgs/msg/abs_result.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "std_msgs/msg/bool.hpp"
-#include "custom_msgs/msg/abs_result.hpp"
 
 // --- Project ---
-#include "yolo_inference.h"
-#include "vision/camera_calibration.hpp"
-#include "vision/thirds_target.hpp"
 #include "control/axis_pd_controller.hpp"
 #include "vision/bbox_geometry.hpp"
+#include "vision/camera_calibration.hpp"
 #include "vision/capture_settings.hpp"
+#include "vision/thirds_target.hpp"
+#include "yolo_inference.h"
 
-namespace onnx_inference
-{
+namespace onnx_inference {
 
-static constexpr const char* kPkgPath = "/ros2_ws/work/src/px2/";
+static constexpr const char *kPkgPath = "/ros2_ws/work/src/px2/";
 
-class OnnxInferenceNode : public rclcpp::Node
-{
+class OnnxInferenceNode : public rclcpp::Node {
 public:
   explicit OnnxInferenceNode();
-  ~OnnxInferenceNode()
-  {
-    if (pipeline_thread_.joinable()) pipeline_thread_.join();
+  ~OnnxInferenceNode() {
+    if (pipeline_thread_.joinable())
+      pipeline_thread_.join();
   }
 
 private:
@@ -75,27 +73,27 @@ private:
   Mode mode_{Mode::WATCH};
 
   // Camera settings
-  int watch_width_   = 320;
-  int watch_height_  = 240;
-  double watch_fps_  = 2.0;
+  int watch_width_ = 320;
+  int watch_height_ = 240;
+  double watch_fps_ = 2.0;
 
-  int active_width_  = 1920;
+  int active_width_ = 1920;
   int active_height_ = 1080;
   double active_fps_ = 30.0;
 
   // WATCH motion detection
-  int motion_diff_thresh_     = 25;
+  int motion_diff_thresh_ = 25;
   double motion_ratio_thresh_ = 0.01;
-  int motion_min_frames_      = 2;
+  int motion_min_frames_ = 2;
   cv::Mat prev_watch_gray_;
-  int motion_streak_          = 0;
+  int motion_streak_ = 0;
 
   // COOLDOWN
   int no_det_frames_ = 0;
 
   // Servo state
-  double servo_x_deg_  = 90.0;
-  double servo_y_deg_  = 90.0;
+  double servo_x_deg_ = 90.0;
+  double servo_y_deg_ = 90.0;
   double x_center_deg_ = 90.0;
   double y_center_deg_ = 60.0;
   double y_max_ = 90.0;
@@ -108,19 +106,19 @@ private:
   vision::CameraCalib calib_;
 
   // ===== Control params =====
-  int    lost_max_frames_ = 15;
-  bool   save_frames_     = false;   // PNG保存フラグ
+  int lost_max_frames_ = 15;
+  bool save_frames_ = false; // PNG保存フラグ
   vision::thirds::ThirdsTarget thirds_target_ = vision::thirds::ThirdsTarget::CENTER;
-  bool   preproc_enable_{false};
+  bool preproc_enable_{false};
   double target_x = -1.0;
   double target_y = -1.0;
 
-  static constexpr double kMinBoxArea   = 1.0;
+  static constexpr double kMinBoxArea = 1.0;
   static constexpr double kTargetYRatio = 0.5;
-  static constexpr int    kAckTimeoutMs = 10;
+  static constexpr int kAckTimeoutMs = 10;
   const double MAX_STEP = 5.0;
-  double kp_yaw_   = 0.6;
-  double kd_yaw_   = 0.6;
+  double kp_yaw_ = 0.6;
+  double kd_yaw_ = 0.6;
   double kp_pitch_ = 0.6;
   double kd_pitch_ = 0.6;
 
@@ -130,19 +128,17 @@ private:
 
   // helpers
   bool applyCameraSettings(int width, int height, double fps);
-  bool detectMotionByFrameDiff(const cv::Mat& frame_bgr);
+  bool detectMotionByFrameDiff(const cv::Mat &frame_bgr);
   void enterWatchMode();
   void enterDetectTrackMode();
   void publishWakeup(bool on);
   bool wait_for_ack_ms(int timeout_ms);
-  void computeYawDeg(const cv::Rect2d& box);
-  void computePitchDeg(const cv::Rect2d& box);
+  void computeYawDeg(const cv::Rect2d &box);
+  void computePitchDeg(const cv::Rect2d &box);
   void publishState(float yaw_deg, float pitch_deg);
-  void saveThirdsOverlayIfNeeded(const cv::Mat& frame,
-                                 const cv::Rect2d& roi_img,
-                                 int frame_id,
-                                 const std::string& name_prefix);
+  void saveThirdsOverlayIfNeeded(const cv::Mat &frame, const cv::Rect2d &roi_img, int frame_id,
+                                 const std::string &name_prefix);
 };
 
-}  // namespace onnx_inference
-#endif  // ONNX_INFERENCE_HPP_
+} // namespace onnx_inference
+#endif // ONNX_INFERENCE_HPP_

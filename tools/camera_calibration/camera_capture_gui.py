@@ -225,7 +225,7 @@ def main():
 
     root = tk.Tk()
     root.geometry("1000x780")
-    app = SimpleCamApp(root, camera=args.camera, out_dir=args.out, prefix=args.prefix)
+    SimpleCamApp(root, camera=args.camera, out_dir=args.out, prefix=args.prefix)
     root.mainloop()
 
 
